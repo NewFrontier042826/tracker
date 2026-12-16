@@ -252,10 +252,10 @@ body {
   font: inherit;
   font-size: 11px;
   padding: 2px 6px;
-  border: 1px solid #d4d4d4;
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: #ffffff;
-  color: #525252;
+  background: var(--bg);
+  color: var(--muted);
   cursor: pointer;
 }
 
