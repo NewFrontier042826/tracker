@@ -20,29 +20,36 @@
     </header>
 
     <form id="manual-form" class="manual-entry" aria-label="Add entry">
-      <input
-        id="task-input"
-        type="text"
-        class="task-input"
-        placeholder="Task..."
-        autocomplete="off"
-        maxlength="160"
-        aria-label="Task"
-        required
-      >
+      <div id="task-inputs" class="task-inputs">
+        <input
+          id="task-input"
+          type="text"
+          class="task-input"
+          placeholder="Task..."
+          autocomplete="off"
+          maxlength="160"
+          aria-label="Task"
+          required
+        >
+      </div>
       <button id="btn-add" type="submit" class="btn-add" aria-label="Add entry">+</button>
     </form>
 
     <section class="filter-bar" aria-label="Filter and summary">
-      <select id="date-filter" class="date-select" aria-label="Filter by date">
-        <option value="ALL">ALL</option>
-      </select>
+      <div class="col-controls">
+        <select id="date-filter" class="date-select" aria-label="Filter by date">
+          <option value="ALL">ALL</option>
+        </select>
+        <button id="btn-add-col" type="button" class="btn" title="Add parallel task column">+ COL</button>
+        <button id="btn-rem-col" type="button" class="btn" title="Remove last parallel column">- COL</button>
+      </div>
+      <span id="date-display" class="date-display"></span>
       <span id="total-text" class="total-text">TOTAL 00:00:00</span>
     </section>
 
     <div class="table-wrap">
       <table class="log-table">
-        <colgroup>
+        <colgroup id="log-colgroup">
           <col class="col-action">
           <col class="col-date">
           <col class="col-start">

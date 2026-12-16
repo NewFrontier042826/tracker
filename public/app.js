@@ -2,23 +2,48 @@
   'use strict';
 
   const STORAGE_KEY = 'tracker_logs_v1';
+  const COLS_STORAGE_KEY = 'tracker_cols_v1';
   const MAX_LOCAL_RECORDS = 2000;
+  const MAX_TASK_COLS = 6;
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
   const manualFormEl = document.getElementById('manual-form');
-  const taskInputEl = document.getElementById('task-input');
+  const taskInputsEl = document.getElementById('task-inputs');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
+  const btnAddCol = document.getElementById('btn-add-col');
+  const btnRemCol = document.getElementById('btn-rem-col');
   const dateFilterEl = document.getElementById('date-filter');
+  const dateDisplayEl = document.getElementById('date-display');
   const totalTextEl = document.getElementById('total-text');
+  const logColgroupEl = document.getElementById('log-colgroup');
   const logBodyEl = document.getElementById('log-body');
 
   /** @type {Map<string, object>} */
   let logMap = new Map();
   let selectedDate = 'ALL';
+  let taskCols = loadTaskCols();
   let lastRenderKey = '';
   let lastDatesKey = '';
   let clearEpoch = 0;
+
+  function loadTaskCols() {
+    try {
+      const n = Number(localStorage.getItem(COLS_STORAGE_KEY));
+      if (Number.isInteger(n) && n >= 1 && n <= MAX_TASK_COLS) return n;
+    } catch {
+      // Ignore storage errors
+    }
+    return 1;
+  }
+
+  function saveTaskCols() {
+    try {
+      localStorage.setItem(COLS_STORAGE_KEY, String(taskCols));
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   function getWorkspaceKey() {
     try {
@@ -48,6 +73,16 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || '').trim());
     if (!m) return isoDate;
     return `${m[2]}${m[3]}${m[1].slice(2)}`;
+  }
+
+  function formatDateWithDay(isoDate) {
+    const mmddyy = formatDateMmDdYy(isoDate);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || '').trim());
+    if (!m) return mmddyy;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isNaN(d.getTime())) return mmddyy;
+    const day = d.toLocaleDateString('en-US', { weekday: 'long' });
+    return `${mmddyy} - ${day}`;
   }
 
   function parseDurationFromText(text) {
@@ -95,7 +130,11 @@
   function sanitizeRecord(input) {
     if (!input || typeof input !== 'object') return null;
 
-    const task = String(input.task || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const rawTasks = Array.isArray(input.tasks)
+      ? input.tasks.map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160))
+      : null;
+    const joinedFromTasks = rawTasks ? rawTasks.filter(Boolean).join(' | ').slice(0, 160) : '';
+    const task = String(input.task || joinedFromTasks || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     const date = String(input.date || '').trim();
     const start_time = String(input.start_time || '').trim();
     const duration = Math.max(0, Math.round(Number(input.duration) || 0));
@@ -107,8 +146,9 @@
 
     const id = String(input.id || `${device}_${date}_${start_time}`).slice(0, 64);
     const updated_at = Number(input.updated_at) || Date.now();
+    const tasks = rawTasks && rawTasks.length > 0 ? rawTasks : [task];
 
-    return { id, task, date, start_time, duration, device, updated_at };
+    return { id, task, tasks, date, start_time, duration, device, updated_at };
   }
 
   function sortLogsDesc(records) {
@@ -207,8 +247,10 @@
     }
   }
 
-  function addManualEntry(text) {
-    const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
+  function addManualEntry(taskList) {
+    const rawList = Array.isArray(taskList) ? taskList : [taskList];
+    const tasks = rawList.map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const cleanText = tasks.filter(Boolean).join(' | ').trim();
     if (!cleanText) return;
 
     const now = Date.now();
@@ -219,6 +261,7 @@
     const record = sanitizeRecord({
       id: `web_${date}_${start_time}_${Math.random().toString(36).slice(2, 6)}`,
       task: cleanText,
+      tasks,
       date,
       start_time,
       duration,
@@ -231,6 +274,45 @@
     saveToLocalStorage();
     render();
     pushRecordToServer(record);
+  }
+
+  function addParallelRow(sourceRecord) {
+    if (!sourceRecord) return;
+    const now = Date.now();
+    const record = sanitizeRecord({
+      id: `web_${sourceRecord.date}_${sourceRecord.start_time}_${Math.random().toString(36).slice(2, 6)}`,
+      task: '(parallel)',
+      tasks: ['(parallel)'],
+      date: sourceRecord.date,
+      start_time: sourceRecord.start_time,
+      duration: sourceRecord.duration || 0,
+      device: 'web',
+      updated_at: now
+    });
+    if (!record) return;
+    mergeIntoMap(logMap, [record]);
+    saveToLocalStorage();
+    render();
+    pushRecordToServer(record);
+  }
+
+  function updateRecordTaskCell(id, colIdx, value) {
+    const existing = logMap.get(id);
+    if (!existing) return;
+    const tasks = Array.isArray(existing.tasks) ? [...existing.tasks] : [existing.task];
+    while (tasks.length <= colIdx) tasks.push('');
+    tasks[colIdx] = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const joined = tasks.filter(Boolean).join(' | ').slice(0, 160);
+    if (!joined) return;
+    const updated = {
+      ...existing,
+      tasks,
+      task: joined,
+      updated_at: Date.now()
+    };
+    logMap.set(id, updated);
+    saveToLocalStorage();
+    pushRecordToServer(updated);
   }
 
   function getEndTime(date, startTime, durationSec) {
@@ -274,7 +356,46 @@
     dateFilterEl.value = selectedDate;
   }
 
+  function renderTaskInputs() {
+    if (!taskInputsEl) return;
+    const currentValues = [...taskInputsEl.querySelectorAll('input')].map((el) => el.value);
+    if (taskInputsEl.childElementCount === taskCols) return;
+    taskInputsEl.innerHTML = '';
+    for (let i = 0; i < taskCols; i++) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'task-input';
+      input.placeholder = i === 0 ? 'Task...' : `Parallel ${i + 1}...`;
+      input.autocomplete = 'off';
+      input.maxLength = 160;
+      input.setAttribute('aria-label', i === 0 ? 'Task' : `Parallel task ${i + 1}`);
+      if (i === 0) {
+        input.id = 'task-input';
+        input.required = true;
+      }
+      if (currentValues[i]) input.value = currentValues[i];
+      taskInputsEl.appendChild(input);
+    }
+  }
+
+  function renderColgroup() {
+    if (!logColgroupEl) return;
+    const cols = ['col-action', 'col-date', 'col-start', 'col-end'];
+    for (let i = 0; i < taskCols; i++) cols.push('col-task');
+    cols.push('col-hours', 'col-minut');
+    logColgroupEl.innerHTML = '';
+    for (const cls of cols) {
+      const col = document.createElement('col');
+      col.className = cls;
+      logColgroupEl.appendChild(col);
+    }
+  }
+
   function render() {
+    renderTaskInputs();
+    renderColgroup();
+    if (btnRemCol) btnRemCol.hidden = taskCols <= 1;
+
     const allRecords = getSortedLogs();
     updateDateFilterOptions(allRecords);
 
@@ -284,10 +405,17 @@
 
     const totalSec = visible.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
     totalTextEl.textContent = `TOTAL ${formatDuration(totalSec)}`;
+    const activeDate = selectedDate !== 'ALL'
+      ? selectedDate
+      : (visible.length > 0 ? visible[0].date : new Date().toISOString().slice(0, 10));
+    if (dateDisplayEl) {
+      dateDisplayEl.textContent = formatDateWithDay(activeDate);
+    }
 
     const renderKey = JSON.stringify({
       selectedDate,
-      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task])
+      taskCols,
+      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task, r.tasks])
     });
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
@@ -298,7 +426,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 7;
+      td.colSpan = 6 + taskCols;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.appendChild(tr);
@@ -311,7 +439,11 @@
         currentDate = r.date;
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
-        const headers = ['', formatDateMmDdYy(r.date), 'start', 'end', 'task', 'hours', 'minut'];
+        const taskHeaders = [];
+        for (let i = 0; i < taskCols; i++) {
+          taskHeaders.push(i === 0 ? 'task' : `task ${i + 1}`);
+        }
+        const headers = ['', formatDateMmDdYy(r.date), 'start', 'end', ...taskHeaders, 'hours', 'minut'];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
@@ -329,26 +461,62 @@
       const actionTd = document.createElement('td');
       actionTd.className = 'col-action';
       if (!r.isLive && r.id) {
+        const wrap = document.createElement('div');
+        wrap.className = 'action-cell-wrap';
+
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'btn-delete-entry';
         delBtn.textContent = 'delete';
         delBtn.setAttribute('aria-label', `Delete ${r.task || 'entry'}`);
         delBtn.addEventListener('click', () => deleteEntry(r.id));
-        actionTd.appendChild(delBtn);
+        wrap.appendChild(delBtn);
+
+        const parBtn = document.createElement('button');
+        parBtn.type = 'button';
+        parBtn.className = 'btn-parallel-row';
+        parBtn.textContent = '+v';
+        parBtn.title = 'Add vertical parallel task';
+        parBtn.setAttribute('aria-label', 'Add vertical parallel task');
+        parBtn.addEventListener('click', () => addParallelRow(r));
+        wrap.appendChild(parBtn);
+
+        actionTd.appendChild(wrap);
       }
       tr.appendChild(actionTd);
 
-      const cells = [
+      const preCells = [
         { text: '', cls: 'col-date' },
         { text: start, cls: 'col-start num' },
-        { text: end, cls: 'col-end num' },
-        { text: r.task, cls: 'col-task' },
+        { text: end, cls: 'col-end num' }
+      ];
+      for (const cell of preCells) {
+        const td = document.createElement('td');
+        td.className = cell.cls;
+        td.textContent = cell.text;
+        tr.appendChild(td);
+      }
+
+      const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
+      for (let colIdx = 0; colIdx < taskCols; colIdx++) {
+        const td = document.createElement('td');
+        td.className = 'col-task';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'task-cell-input';
+        input.value = rowTasks[colIdx] || '';
+        input.maxLength = 160;
+        input.setAttribute('aria-label', `Task column ${colIdx + 1}`);
+        input.addEventListener('change', () => updateRecordTaskCell(r.id, colIdx, input.value));
+        td.appendChild(input);
+        tr.appendChild(td);
+      }
+
+      const postCells = [
         { text: hours, cls: 'col-hours num' },
         { text: minut, cls: 'col-minut num' }
       ];
-
-      for (const cell of cells) {
+      for (const cell of postCells) {
         const td = document.createElement('td');
         td.className = cell.cls;
         td.textContent = cell.text;
@@ -363,13 +531,21 @@
       ? getSortedLogs()
       : getSortedLogs().filter((r) => r.date === selectedDate);
 
-    const lines = ['date,hours,minut,start,end,task'];
+    const taskHeaders = [];
+    for (let i = 0; i < taskCols; i++) {
+      taskHeaders.push(i === 0 ? 'task' : `task ${i + 1}`);
+    }
+    const lines = [`date,hours,minut,start,end,${taskHeaders.join(',')}`];
     for (const r of records) {
       const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
       const start = formatTime12h(r.start_time);
       const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
-      const safeTask = `"${String(r.task || '').replace(/"/g, '""')}"`;
-      lines.push(`${formatDateMmDdYy(r.date)},${hours},${minut},${start},${end},${safeTask}`);
+      const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
+      const safeTasks = [];
+      for (let i = 0; i < taskCols; i++) {
+        safeTasks.push(`"${String(rowTasks[i] || '').replace(/"/g, '""')}"`);
+      }
+      lines.push(`${formatDateMmDdYy(r.date)},${hours},${minut},${start},${end},${safeTasks.join(',')}`);
     }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -409,12 +585,29 @@
 
   manualFormEl.addEventListener('submit', (e) => {
     e.preventDefault();
-    const text = taskInputEl.value.trim();
-    if (!text) return;
-    addManualEntry(text);
-    taskInputEl.value = '';
-    taskInputEl.focus();
+    const inputs = [...taskInputsEl.querySelectorAll('input')];
+    const values = inputs.map((el) => el.value.trim());
+    if (!values.some(Boolean)) return;
+    addManualEntry(values);
+    for (const el of inputs) el.value = '';
+    if (inputs[0]) inputs[0].focus();
   });
+  if (btnAddCol) {
+    btnAddCol.addEventListener('click', () => {
+      if (taskCols >= MAX_TASK_COLS) return;
+      taskCols++;
+      saveTaskCols();
+      render();
+    });
+  }
+  if (btnRemCol) {
+    btnRemCol.addEventListener('click', () => {
+      if (taskCols <= 1) return;
+      taskCols--;
+      saveTaskCols();
+      render();
+    });
+  }
   btnCsv.addEventListener('click', exportCsv);
   btnClear.addEventListener('click', clearAllLogs);
   dateFilterEl.addEventListener('change', (e) => {
