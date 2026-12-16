@@ -155,10 +155,18 @@ body {
   gap: 14px;
 }
 
+.dictate-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+
 .btn-voice-huge {
   appearance: none;
-  width: min(100%, 340px);
-  min-height: 140px;
+  width: min(100%, 220px);
+  min-height: 120px;
   border: 2px solid var(--fg);
   background: var(--bg);
   color: var(--fg);
@@ -167,7 +175,12 @@ body {
   font-weight: 700;
   letter-spacing: 0.12em;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.btn-voice-huge:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .btn-voice-huge:hover {

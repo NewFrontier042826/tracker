@@ -21,9 +21,14 @@
     </header>
 
     <section class="dictate-hero" aria-label="Voice Dictation">
-      <button id="btn-voice" type="button" class="btn-voice-huge" aria-pressed="false">
-        DICTATE
-      </button>
+      <div class="dictate-controls">
+        <button id="btn-start" type="button" class="btn-voice-huge" aria-pressed="false">
+          START
+        </button>
+        <button id="btn-end" type="button" class="btn-voice-huge" disabled>
+          END
+        </button>
+      </div>
       <p id="dictation-preview" class="dictation-preview" aria-live="polite"></p>
     </section>
 

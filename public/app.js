@@ -6,7 +6,8 @@
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
   const statusTextEl = document.getElementById('status-text');
-  const btnVoice = document.getElementById('btn-voice');
+  const btnStart = document.getElementById('btn-start');
+  const btnEnd = document.getElementById('btn-end');
   const dictationPreviewEl = document.getElementById('dictation-preview');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
@@ -185,8 +186,9 @@
   }
 
   function updateStatusUI() {
-    btnVoice.setAttribute('aria-pressed', isListening ? 'true' : 'false');
-    btnVoice.textContent = isListening ? 'STOP' : 'DICTATE';
+    btnStart.disabled = isListening;
+    btnStart.setAttribute('aria-pressed', isListening ? 'true' : 'false');
+    btnEnd.disabled = !isListening;
     statusTextEl.textContent = isListening ? 'LISTENING...' : 'IDLE';
     statusTextEl.dataset.active = isListening ? 'true' : 'false';
   }
@@ -364,15 +366,14 @@
       : allRecords.filter((r) => r.date === selectedDate);
 
     if (isListening) {
-      const now = Date.now();
-      const liveDuration = Math.max(0, Math.floor((now - recordingStartMs) / 1000));
       const liveDate = formatDateLocal(recordingStartMs);
       if (selectedDate === 'ALL' || selectedDate === liveDate) {
         visible.unshift({
           id: '__live__',
+          isLive: true,
           date: liveDate,
           start_time: formatTimeLocal(recordingStartMs),
-          duration: liveDuration,
+          duration: 0,
           task: liveTranscript || 'Listening...'
         });
       }
@@ -417,8 +418,8 @@
         logBodyEl.appendChild(groupTr);
       }
 
-      const { hours, minut } = formatHoursMinutes(r.duration);
-      const end = getEndTime(r.date, r.start_time, r.duration);
+      const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
+      const end = r.isLive ? '' : getEndTime(r.date, r.start_time, r.duration);
 
       const tr = document.createElement('tr');
       const cells = [
@@ -447,8 +448,8 @@
 
     const lines = ['date,hours,minut,start,end,task'];
     for (const r of records) {
-      const { hours, minut } = formatHoursMinutes(r.duration);
-      const end = getEndTime(r.date, r.start_time, r.duration);
+      const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
+      const end = r.isLive ? '' : getEndTime(r.date, r.start_time, r.duration);
       const safeTask = `"${String(r.task || '').replace(/"/g, '""')}"`;
       lines.push(`${r.date},${hours},${minut},${r.start_time},${end},${safeTask}`);
     }
@@ -476,7 +477,8 @@
     }
   }
 
-  btnVoice.addEventListener('click', toggleDictation);
+  btnStart.addEventListener('click', startDictation);
+  btnEnd.addEventListener('click', stopDictation);
   btnCsv.addEventListener('click', exportCsv);
   btnClear.addEventListener('click', clearAllLogs);
   dateFilterEl.addEventListener('change', (e) => {
