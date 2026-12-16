@@ -44,6 +44,27 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatDateMmDdYy(isoDate) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || '').trim());
+    if (!m) return isoDate;
+    return `${m[2]}${m[3]}${m[1].slice(2)}`;
+  }
+
+  function parseDurationFromText(text) {
+    const re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?=\b|\d)/gi;
+    let totalSeconds = 0;
+    let match;
+    while ((match = re.exec(String(text || ''))) !== null) {
+      const value = Number(match[1]);
+      if (!Number.isFinite(value) || value <= 0) continue;
+      const unit = match[2].toLowerCase();
+      if (unit.startsWith('h')) totalSeconds += value * 3600;
+      else if (unit.startsWith('m')) totalSeconds += value * 60;
+      else if (unit.startsWith('s')) totalSeconds += value;
+    }
+    return Math.max(0, Math.round(totalSeconds));
+  }
+
   function formatTimeLocal(ts = Date.now()) {
     const d = new Date(ts);
     const hh = String(d.getHours()).padStart(2, '0');
@@ -191,14 +212,16 @@
     if (!cleanText) return;
 
     const now = Date.now();
-    const date = formatDateLocal(now);
-    const start_time = formatTimeLocal(now);
+    const duration = parseDurationFromText(cleanText);
+    const startMs = duration > 0 ? now - duration * 1000 : now;
+    const date = formatDateLocal(startMs);
+    const start_time = formatTimeLocal(startMs);
     const record = sanitizeRecord({
       id: `web_${date}_${start_time}_${Math.random().toString(36).slice(2, 6)}`,
       task: cleanText,
       date,
       start_time,
-      duration: 0,
+      duration,
       device: 'web',
       updated_at: now
     });
@@ -243,7 +266,7 @@
     for (const d of dates) {
       const opt = document.createElement('option');
       opt.value = d;
-      opt.textContent = d;
+      opt.textContent = formatDateMmDdYy(d);
       dateFilterEl.appendChild(opt);
     }
 
@@ -288,7 +311,7 @@
         currentDate = r.date;
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
-        const headers = [r.date, 'hours', 'minut', 'start', 'end', 'task', ''];
+        const headers = [formatDateMmDdYy(r.date), 'hours', 'minut', 'start', 'end', 'task', ''];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
@@ -346,7 +369,7 @@
       const start = formatTime12h(r.start_time);
       const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
       const safeTask = `"${String(r.task || '').replace(/"/g, '""')}"`;
-      lines.push(`${r.date},${hours},${minut},${start},${end},${safeTask}`);
+      lines.push(`${formatDateMmDdYy(r.date)},${hours},${minut},${start},${end},${safeTask}`);
     }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
