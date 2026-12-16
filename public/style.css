@@ -374,7 +374,8 @@ body {
   gap: 4px;
 }
 
-.btn-parallel-row {
+.btn-parallel-row,
+.btn-done-entry {
   appearance: none;
   border: 1px solid var(--border);
   background: var(--bg);
@@ -386,7 +387,8 @@ body {
   cursor: pointer;
 }
 
-.btn-parallel-row:hover {
+.btn-parallel-row:hover,
+.btn-done-entry:hover {
   color: var(--fg);
   border-color: var(--fg);
 }

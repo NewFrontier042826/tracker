@@ -296,6 +296,24 @@
     pushRecordToServer(record);
   }
 
+  function completeEntry(id) {
+    const existing = logMap.get(id);
+    if (!existing) return;
+    const startMs = Date.parse(`${existing.date}T${existing.start_time}`);
+    if (Number.isNaN(startMs)) return;
+    const now = Date.now();
+    const duration = Math.max(0, Math.round((now - startMs) / 1000));
+    const updated = {
+      ...existing,
+      duration,
+      updated_at: now
+    };
+    logMap.set(id, updated);
+    saveToLocalStorage();
+    render();
+    pushRecordToServer(updated);
+  }
+
   function updateRecordTaskCell(id, colIdx, value) {
     const existing = logMap.get(id);
     if (!existing) return;
@@ -480,6 +498,15 @@
         parBtn.setAttribute('aria-label', 'Add vertical parallel task');
         parBtn.addEventListener('click', () => addParallelRow(r));
         wrap.appendChild(parBtn);
+
+        const doneBtn = document.createElement('button');
+        doneBtn.type = 'button';
+        doneBtn.className = 'btn-done-entry';
+        doneBtn.textContent = 'done';
+        doneBtn.title = 'Compute duration up to now';
+        doneBtn.setAttribute('aria-label', `Mark ${r.task || 'entry'} done`);
+        doneBtn.addEventListener('click', () => completeEntry(r.id));
+        wrap.appendChild(doneBtn);
 
         actionTd.appendChild(wrap);
       }
