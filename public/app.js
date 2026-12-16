@@ -548,6 +548,15 @@
         mergeBtn.addEventListener('click', () => toggleMergeRow(r.id));
         wrap.appendChild(mergeBtn);
 
+        const addParBtn = document.createElement('button');
+        addParBtn.type = 'button';
+        addParBtn.className = 'btn-parallel-row';
+        addParBtn.textContent = 'add parallel';
+        addParBtn.title = 'Add parallel task';
+        addParBtn.setAttribute('aria-label', 'Add parallel task');
+        addParBtn.addEventListener('click', () => addParallelRow(r));
+        wrap.appendChild(addParBtn);
+
         actionTd.appendChild(wrap);
       }
       tr.appendChild(actionTd);
