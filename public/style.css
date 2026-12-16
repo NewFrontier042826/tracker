@@ -405,7 +405,15 @@ body {
   gap: 4px;
 }
 
-.task-cell-time {
+.task-cell-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-cell-time,
+.task-cell-duration {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;

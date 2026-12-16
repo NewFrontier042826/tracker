@@ -422,7 +422,7 @@
     if (!logColgroupEl) return;
     const cols = ['col-action', 'col-date'];
     for (let i = 0; i < taskCols; i++) {
-      cols.push('col-task', 'col-hours', 'col-minut');
+      cols.push('col-task');
     }
     logColgroupEl.innerHTML = '';
     for (const cls of cols) {
@@ -467,7 +467,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 2 + taskCols * 3;
+      td.colSpan = 2 + taskCols;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.appendChild(tr);
@@ -482,7 +482,7 @@
         groupTr.className = 'date-group-row';
         const headers = ['', ''];
         for (let i = 0; i < taskCols; i++) {
-          headers.push(i === 0 ? 'task' : `task ${i + 1}`, 'hours', 'minut');
+          headers.push(i === 0 ? 'task' : `task ${i + 1}`);
         }
         for (const text of headers) {
           const th = document.createElement('th');
@@ -567,23 +567,25 @@
 
         cellWrap.appendChild(mainRow);
 
-        const timeMeta = document.createElement('div');
+        const metaRow = document.createElement('div');
+        metaRow.className = 'task-cell-meta';
+
+        const timeMeta = document.createElement('span');
         timeMeta.className = 'task-cell-time';
         timeMeta.textContent = end ? `${start} - ${end}` : start;
-        cellWrap.appendChild(timeMeta);
+        metaRow.appendChild(timeMeta);
+
+        if (hasEnded) {
+          const durMeta = document.createElement('span');
+          durMeta.className = 'task-cell-duration';
+          durMeta.textContent = hours ? `${hours}h ${minut}m` : `${minut}m`;
+          metaRow.appendChild(durMeta);
+        }
+
+        cellWrap.appendChild(metaRow);
 
         td.appendChild(cellWrap);
         tr.appendChild(td);
-
-        const hoursTd = document.createElement('td');
-        hoursTd.className = 'col-hours num';
-        hoursTd.textContent = hours;
-        tr.appendChild(hoursTd);
-
-        const minutTd = document.createElement('td');
-        minutTd.className = 'col-minut num';
-        minutTd.textContent = minut;
-        tr.appendChild(minutTd);
       }
       logBodyEl.appendChild(tr);
     }
