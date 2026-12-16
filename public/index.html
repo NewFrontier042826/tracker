@@ -15,12 +15,17 @@
         <span id="status-text" class="status-text" aria-live="polite">IDLE</span>
       </div>
       <div class="actions">
-        <button id="btn-voice" type="button" class="btn" aria-pressed="false">VOICE</button>
-        <button id="btn-track" type="button" class="btn" aria-pressed="false">TRACK</button>
         <button id="btn-csv" type="button" class="btn">CSV</button>
         <button id="btn-clear" type="button" class="btn">CLEAR</button>
       </div>
     </header>
+
+    <section class="dictate-hero" aria-label="Voice Dictation">
+      <button id="btn-voice" type="button" class="btn-voice-huge" aria-pressed="false">
+        DICTATE
+      </button>
+      <p id="dictation-preview" class="dictation-preview" aria-live="polite"></p>
+    </section>
 
     <section class="filter-bar" aria-label="Filter and summary">
       <select id="date-filter" class="date-select" aria-label="Filter by date">

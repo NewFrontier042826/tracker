@@ -1,7 +1,7 @@
 # CONTEXT
 
 ## Site map
-- `/` (`public/index.html`): Spreadsheet-style log viewer (`Date` group header + `hours`, `minut`, `start`, `end`, `task`), browser auto-capture, CSV export
+- `/` (`public/index.html`): Huge voice `DICTATE` button, live transcript preview, spreadsheet-style log viewer (`Date` group header + `hours`, `minut`, `start`, `end`, `task`), CSV export (no background tracking)
 - `/api/logs` (`api/logs.js`): Cross-platform log sync endpoint (`GET`, `POST`, `DELETE`)
 - `desktop/daemon.mjs`: Zero-dependency Win/Mac/Linux background daemon + local UI server (`127.0.0.1:7420`)
 - `mobile/`: Event-driven Android (`AccessibilityService`), iOS (`DeviceActivityMonitor` / `AppIntent` / `ReplayKit`), and TS client

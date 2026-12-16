@@ -2,16 +2,12 @@
   'use strict';
 
   const STORAGE_KEY = 'tracker_logs_v1';
-  const LOCAL_DAEMON_URL = 'http://127.0.0.1:7420/api/logs';
-  const LOCAL_TIMEOUT_MS = 800;
-  const POLL_INTERVAL_MS = 5000;
-  const SYNC_FLUSH_MS = 15000;
   const MAX_LOCAL_RECORDS = 2000;
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
   const statusTextEl = document.getElementById('status-text');
   const btnVoice = document.getElementById('btn-voice');
-  const btnTrack = document.getElementById('btn-track');
+  const dictationPreviewEl = document.getElementById('dictation-preview');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
   const dateFilterEl = document.getElementById('date-filter');
@@ -23,22 +19,13 @@
   let selectedDate = 'ALL';
   let lastRenderKey = '';
   let lastDatesKey = '';
-  let isSyncing = false;
   let clearEpoch = 0;
 
-  // Browser auto-capture state
-  let isTracking = false;
+  // Voice dictation state
   let isListening = false;
   let recognition = null;
-  let activeSession = null;
-  let tickTimer = null;
-  let flushTimer = null;
-  let displayStream = null;
-  let sampleVideo = null;
-  let sampleCanvas = null;
-  let sampleCtx = null;
-  let prevFrameLuma = null;
-  let lastLabel = '';
+  let recordingStartMs = 0;
+  let finalTranscript = '';
 
   function getWorkspaceKey() {
     try {
@@ -158,634 +145,315 @@
     }
   }
 
-  async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-        cache: 'no-store'
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
+  async function fetchJson(url, options = {}) {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
 
-  async function postRecordsToApi(records) {
-    if (!records.length) return;
-    await fetchJsonWithTimeout(
-      getApiUrl('/api/logs'),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ records })
-      },
-      5000
-    );
-  }
-
-  async function syncLogs() {
-    if (isSyncing) return;
-    isSyncing = true;
-    const epochAtStart = clearEpoch;
+  async function loadFromServer() {
+    const startEpoch = clearEpoch;
     try {
-      const [localData, remoteData] = await Promise.all([
-        fetchJsonWithTimeout(getApiUrl(LOCAL_DAEMON_URL), {}, LOCAL_TIMEOUT_MS),
-        fetchJsonWithTimeout(getApiUrl('/api/logs'), {}, 5000)
-      ]);
-
-      if (epochAtStart !== clearEpoch) return;
-
-      const localLogs = Array.isArray(localData?.logs) ? localData.logs : [];
-      const remoteLogs = Array.isArray(remoteData?.logs) ? remoteData.logs : [];
-
-      if (localLogs.length > 0) {
-        mergeIntoMap(logMap, localLogs);
-        // Mirror local daemon logs that are newer or missing on same-origin API
-        const remoteById = new Map(
-          remoteLogs.map((r) => [r.id, r])
-        );
-        const toPush = [];
-        for (const raw of localLogs) {
-          const clean = sanitizeRecord(raw);
-          if (!clean) continue;
-          const rem = remoteById.get(clean.id);
-          if (!rem || clean.duration > (Number(rem.duration) || 0) || clean.task !== rem.task) {
-            toPush.push(clean);
-          }
-        }
-        if (toPush.length > 0) {
-          void postRecordsToApi(toPush.slice(0, 200));
-        }
-      }
-
-      if (remoteLogs.length > 0) {
-        mergeIntoMap(logMap, remoteLogs);
-      }
-
-      if (activeSession && isTracking) {
-        mergeIntoMap(logMap, [activeSession]);
-      }
-
+      const data = await fetchJson(getApiUrl('/api/logs'));
+      if (clearEpoch !== startEpoch) return;
+      const records = Array.isArray(data) ? data : (data && Array.isArray(data.records) ? data.records : []);
+      mergeIntoMap(logMap, records);
       saveToLocalStorage();
       render();
-    } finally {
-      isSyncing = false;
+    } catch {
+      // Ignore network errors
     }
   }
 
-  function updateDateOptions(allLogs) {
-    const dates = [...new Set(allLogs.map((r) => r.date))].sort((a, b) => b.localeCompare(a));
+  async function pushRecordToServer(record) {
+    try {
+      await fetchJson(getApiUrl('/api/logs'), {
+        method: 'POST',
+        body: JSON.stringify({ records: [record] })
+      });
+    } catch {
+      // Ignore network errors; record is saved locally
+    }
+  }
+
+  function updateStatusUI() {
+    btnVoice.setAttribute('aria-pressed', isListening ? 'true' : 'false');
+    btnVoice.textContent = isListening ? 'STOP' : 'DICTATE';
+    statusTextEl.textContent = isListening ? 'LISTENING...' : 'IDLE';
+    statusTextEl.dataset.active = isListening ? 'true' : 'false';
+  }
+
+  function commitDictation(text, startMs) {
+    const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!cleanText) return;
+
+    const now = Date.now();
+    const duration = Math.max(1, Math.round((now - (startMs || now)) / 1000));
+    const date = formatDateLocal(startMs || now);
+    const start_time = formatTimeLocal(startMs || now);
+    const record = sanitizeRecord({
+      id: `web_${date}_${start_time}_${Math.random().toString(36).slice(2, 6)}`,
+      task: cleanText,
+      date,
+      start_time,
+      duration,
+      device: 'web',
+      updated_at: now
+    });
+
+    if (!record) return;
+    mergeIntoMap(logMap, [record]);
+    saveToLocalStorage();
+    render();
+    pushRecordToServer(record);
+  }
+
+  function startDictation() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      dictationPreviewEl.textContent = 'Voice dictation is not supported in this browser.';
+      return;
+    }
+
+    if (isListening) return;
+
+    finalTranscript = '';
+    recordingStartMs = Date.now();
+    dictationPreviewEl.textContent = 'Listening...';
+
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        if (res.isFinal) {
+          finalTranscript += (finalTranscript ? ' ' : '') + res[0].transcript;
+        } else {
+          interim += res[0].transcript;
+        }
+      }
+      const combined = `${finalTranscript}${interim ? ' ' + interim : ''}`.trim();
+      dictationPreviewEl.textContent = combined || 'Listening...';
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        dictationPreviewEl.textContent = 'Microphone permission denied.';
+      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        dictationPreviewEl.textContent = `Dictation error: ${event.error}`;
+      }
+    };
+
+    recognition.onend = () => {
+      const wasListening = isListening;
+      isListening = false;
+      updateStatusUI();
+      if (wasListening && finalTranscript.trim()) {
+        commitDictation(finalTranscript, recordingStartMs);
+        dictationPreviewEl.textContent = `Logged: ${finalTranscript.trim()}`;
+      } else if (!dictationPreviewEl.textContent.startsWith('Microphone') && !dictationPreviewEl.textContent.startsWith('Dictation error')) {
+        dictationPreviewEl.textContent = '';
+      }
+      finalTranscript = '';
+      recognition = null;
+    };
+
+    try {
+      isListening = true;
+      updateStatusUI();
+      recognition.start();
+    } catch {
+      isListening = false;
+      updateStatusUI();
+      dictationPreviewEl.textContent = 'Could not start microphone.';
+    }
+  }
+
+  function stopDictation() {
+    if (!isListening || !recognition) return;
+    try {
+      recognition.stop();
+    } catch {
+      isListening = false;
+      updateStatusUI();
+    }
+  }
+
+  function toggleDictation() {
+    if (isListening) {
+      stopDictation();
+    } else {
+      startDictation();
+    }
+  }
+
+  function getEndTime(date, startTime, durationSec) {
+    const baseMs = Date.parse(`${date}T${startTime}`);
+    if (Number.isNaN(baseMs)) return startTime;
+    return formatTimeLocal(baseMs + Math.max(0, durationSec) * 1000);
+  }
+
+  function formatHoursMinutes(durationSec) {
+    const sec = Math.max(0, Math.floor(Number(durationSec) || 0));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return {
+      hours: h > 0 ? String(h) : '',
+      minut: String(m)
+    };
+  }
+
+  function updateDateFilterOptions(records) {
+    const dates = [...new Set(records.map((r) => r.date))].sort((a, b) => b.localeCompare(a));
     const datesKey = dates.join(',');
     if (datesKey === lastDatesKey) return;
     lastDatesKey = datesKey;
 
-    if (selectedDate !== 'ALL' && !dates.includes(selectedDate)) {
-      selectedDate = 'ALL';
-    }
+    const current = selectedDate;
+    dateFilterEl.innerHTML = '';
 
-    const fragment = document.createDocumentFragment();
     const allOpt = document.createElement('option');
     allOpt.value = 'ALL';
     allOpt.textContent = 'ALL';
-    fragment.appendChild(allOpt);
+    dateFilterEl.appendChild(allOpt);
 
     for (const d of dates) {
       const opt = document.createElement('option');
       opt.value = d;
       opt.textContent = d;
-      fragment.appendChild(opt);
+      dateFilterEl.appendChild(opt);
     }
 
-    dateFilterEl.replaceChildren(fragment);
+    selectedDate = dates.includes(current) ? current : 'ALL';
     dateFilterEl.value = selectedDate;
   }
 
-  function formatDisplayDate(isoDate) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ''));
-    if (!m) return String(isoDate || '');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthName = months[Number(m[2]) - 1] || m[2];
-    return `${monthName} ${Number(m[3])}`;
-  }
-
-  function formatCompactTime(time24) {
-    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
-    if (!m) return String(time24 || '');
-    const rawH = Number(m[1]);
-    const period = rawH >= 12 ? 'PM' : 'AM';
-    const h = rawH % 12 || 12;
-    return `${h}${m[2]} ${period}`;
-  }
-
-  function formatCompactEndTime(time24, durationSec) {
-    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
-    if (!m) return '';
-    const startSec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0);
-    const endTotalSec = (startSec + (Number(durationSec) || 0)) % 86400;
-    const endRawH = Math.floor(endTotalSec / 3600);
-    const period = endRawH >= 12 ? 'PM' : 'AM';
-    const endH = endRawH % 12 || 12;
-    const endM = Math.floor((endTotalSec % 3600) / 60);
-    return `${endH}${String(endM).padStart(2, '0')} ${period}`;
-  }
-
   function render() {
-    const allLogs = getSortedLogs();
-    updateDateOptions(allLogs);
+    const allRecords = getSortedLogs();
+    updateDateFilterOptions(allRecords);
 
-    const visibleLogs =
-      selectedDate === 'ALL'
-        ? allLogs
-        : allLogs.filter((r) => r.date === selectedDate);
+    const visible = selectedDate === 'ALL'
+      ? allRecords
+      : allRecords.filter((r) => r.date === selectedDate);
 
-    const totalSec = visibleLogs.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
+    const totalSec = visible.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
     totalTextEl.textContent = `TOTAL ${formatDuration(totalSec)}`;
 
-    const renderKey = visibleLogs
-      .map((r) => `${r.id}\t${r.task}\t${r.date}\t${r.start_time}\t${r.duration}`)
-      .join('\n');
-
+    const renderKey = JSON.stringify({
+      selectedDate,
+      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task])
+    });
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
 
-    if (visibleLogs.length === 0) {
+    logBodyEl.innerHTML = '';
+
+    if (visible.length === 0) {
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
       td.colSpan = 6;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
-      logBodyEl.replaceChildren(tr);
+      logBodyEl.appendChild(tr);
       return;
     }
 
-    const fragment = document.createDocumentFragment();
-    let lastDate = '';
-    for (const row of visibleLogs) {
-      if (row.date !== lastDate) {
-        lastDate = row.date;
-        const headerTr = document.createElement('tr');
-        headerTr.className = 'group-row';
-
-        const hDate = document.createElement('td');
-        hDate.className = 'cell-date';
-        hDate.textContent = formatDisplayDate(row.date);
-
-        const hHours = document.createElement('td');
-        hHours.textContent = 'hours';
-
-        const hMinut = document.createElement('td');
-        hMinut.textContent = 'minut';
-
-        const hEmpty1 = document.createElement('td');
-        const hEmpty2 = document.createElement('td');
-        const hEmpty3 = document.createElement('td');
-
-        headerTr.append(hDate, hHours, hMinut, hEmpty1, hEmpty2, hEmpty3);
-        fragment.appendChild(headerTr);
+    let currentDate = '';
+    for (const r of visible) {
+      if (r.date !== currentDate) {
+        currentDate = r.date;
+        const groupTr = document.createElement('tr');
+        groupTr.className = 'date-group-row';
+        const headers = [r.date, 'hours', 'minut', 'start', 'end', 'task'];
+        for (const text of headers) {
+          const th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = text;
+          groupTr.appendChild(th);
+        }
+        logBodyEl.appendChild(groupTr);
       }
+
+      const { hours, minut } = formatHoursMinutes(r.duration);
+      const end = getEndTime(r.date, r.start_time, r.duration);
 
       const tr = document.createElement('tr');
-      tr.dataset.id = row.id;
+      const cells = [
+        { text: '', cls: 'col-date' },
+        { text: hours, cls: 'col-hours num' },
+        { text: minut, cls: 'col-minut num' },
+        { text: r.start_time, cls: 'col-start num' },
+        { text: end, cls: 'col-end num' },
+        { text: r.task, cls: 'col-task' }
+      ];
 
-      const totalMins = Math.floor((Number(row.duration) || 0) / 60);
-      const hrs = Math.floor(totalMins / 60);
-      const mins = totalMins % 60;
-
-      const tdDate = document.createElement('td');
-      tdDate.className = 'cell-date';
-
-      const tdHours = document.createElement('td');
-      tdHours.className = 'cell-hours';
-      tdHours.textContent = hrs > 0 ? String(hrs) : '';
-
-      const tdMinut = document.createElement('td');
-      tdMinut.className = 'cell-minut';
-      tdMinut.textContent = String(mins);
-
-      const tdStart = document.createElement('td');
-      tdStart.className = 'cell-start';
-      tdStart.textContent = formatCompactTime(row.start_time);
-
-      const tdEnd = document.createElement('td');
-      tdEnd.className = 'cell-end';
-      tdEnd.textContent = formatCompactEndTime(row.start_time, row.duration);
-
-      const tdTask = document.createElement('td');
-      tdTask.className = 'cell-task';
-      tdTask.textContent = row.task;
-
-      tr.append(tdDate, tdHours, tdMinut, tdStart, tdEnd, tdTask);
-      fragment.appendChild(tr);
-    }
-
-    logBodyEl.replaceChildren(fragment);
-  }
-
-  function buildBrowserTaskLabel() {
-    if (displayStream) {
-      const videoTrack = displayStream.getVideoTracks()[0];
-      const rawLabel = String(videoTrack?.label || '').replace(/\s+/g, ' ').trim();
-      if (rawLabel) {
-        const clean = rawLabel.replace(/^(screen|window|tab):\s*/i, '').trim();
-        return `Screen: ${clean || rawLabel}`.slice(0, 160);
+      for (const cell of cells) {
+        const td = document.createElement('td');
+        td.className = cell.cls;
+        td.textContent = cell.text;
+        tr.appendChild(td);
       }
-      return 'Screen: Capture';
+      logBodyEl.appendChild(tr);
     }
-    const title = String(document.title || '').replace(/\s+/g, ' ').trim();
-    const host = String(window.location.hostname || 'browser').trim();
-    if (title && title.toUpperCase() !== 'TRACKER') {
-      return `Web: ${title}`.slice(0, 160);
-    }
-    return `Web: ${host} (${document.visibilityState === 'visible' ? 'Active' : 'Background'})`.slice(0, 160);
-  }
-
-  function sampleDisplayFrameChange() {
-    if (!sampleVideo || !sampleCtx || sampleVideo.readyState < 2) return false;
-    try {
-      sampleCtx.drawImage(sampleVideo, 0, 0, sampleCanvas.width, sampleCanvas.height);
-      const data = sampleCtx.getImageData(0, 0, sampleCanvas.width, sampleCanvas.height).data;
-      let sum = 0;
-      for (let i = 0; i < data.length; i += 16) {
-        sum += data[i] + data[i + 1] + data[i + 2];
-      }
-      const changed = prevFrameLuma !== null && Math.abs(sum - prevFrameLuma) > 1500;
-      prevFrameLuma = sum;
-      return changed;
-    } catch {
-      return false;
-    }
-  }
-
-  function updateStatusUi() {
-    if (isTracking && activeSession) {
-      statusTextEl.textContent = `ACTIVE ${formatDuration(activeSession.duration)}`;
-      statusTextEl.dataset.active = 'true';
-      btnTrack.setAttribute('aria-pressed', 'true');
-    } else {
-      statusTextEl.textContent = 'IDLE';
-      statusTextEl.dataset.active = 'false';
-      btnTrack.setAttribute('aria-pressed', 'false');
-    }
-  }
-
-  function startNewSegment() {
-    const now = Date.now();
-    const date = formatDateLocal(now);
-    const start_time = formatTimeLocal(now);
-    const task = buildBrowserTaskLabel();
-    lastLabel = task;
-    activeSession = {
-      id: `web_${date}_${start_time}`,
-      task,
-      date,
-      start_time,
-      duration: 0,
-      device: 'web',
-      startedAtMs: now,
-      updated_at: now
-    };
-    mergeIntoMap(logMap, [activeSession]);
-    saveToLocalStorage();
-    updateStatusUi();
-    render();
-  }
-
-  async function flushActiveSession() {
-    if (!activeSession) return;
-    const clean = sanitizeRecord(activeSession);
-    if (!clean || clean.duration <= 0) return;
-    await postRecordsToApi([clean]);
-  }
-
-  function cleanupDisplayCapture() {
-    if (displayStream) {
-      for (const track of displayStream.getTracks()) {
-        track.stop();
-      }
-      displayStream = null;
-    }
-    if (sampleVideo) {
-      sampleVideo.srcObject = null;
-      sampleVideo = null;
-    }
-    sampleCanvas = null;
-    sampleCtx = null;
-    prevFrameLuma = null;
-  }
-
-  async function startTracking() {
-    if (isTracking) return;
-    isTracking = true;
-
-    if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
-      try {
-        displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: 1 },
-          audio: false
-        });
-        const videoTrack = displayStream.getVideoTracks()[0];
-        if (videoTrack) {
-          videoTrack.addEventListener('ended', () => {
-            cleanupDisplayCapture();
-            if (isTracking) {
-              void stopTracking();
-            }
-          });
-          sampleVideo = document.createElement('video');
-          sampleVideo.muted = true;
-          sampleVideo.playsInline = true;
-          sampleVideo.srcObject = displayStream;
-          await sampleVideo.play().catch(() => {});
-          sampleCanvas = document.createElement('canvas');
-          sampleCanvas.width = 64;
-          sampleCanvas.height = 36;
-          sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-        }
-      } catch {
-        // User cancelled or permission unavailable; fall back silently to page session tracking
-        cleanupDisplayCapture();
-      }
-    }
-
-    if (!isTracking) return;
-    startNewSegment();
-
-    tickTimer = setInterval(() => {
-      if (!isTracking || !activeSession) return;
-      const now = Date.now();
-      const nextTask = buildBrowserTaskLabel();
-
-      if (displayStream) {
-        sampleDisplayFrameChange();
-      }
-
-      if (nextTask !== lastLabel && activeSession.duration >= 1) {
-        void flushActiveSession();
-        startNewSegment();
-        return;
-      }
-
-      activeSession.task = nextTask;
-      activeSession.duration = Math.max(0, Math.floor((now - activeSession.startedAtMs) / 1000));
-      activeSession.updated_at = now;
-      mergeIntoMap(logMap, [activeSession]);
-      saveToLocalStorage();
-      updateStatusUi();
-      render();
-    }, 1000);
-
-    flushTimer = setInterval(() => {
-      if (isTracking && activeSession) {
-        void flushActiveSession();
-      }
-    }, SYNC_FLUSH_MS);
-  }
-
-  async function stopTracking() {
-    if (!isTracking) return;
-    isTracking = false;
-
-    if (tickTimer) {
-      clearInterval(tickTimer);
-      tickTimer = null;
-    }
-    if (flushTimer) {
-      clearInterval(flushTimer);
-      flushTimer = null;
-    }
-
-    cleanupDisplayCapture();
-
-    if (activeSession) {
-      const now = Date.now();
-      activeSession.duration = Math.max(0, Math.floor((now - activeSession.startedAtMs) / 1000));
-      activeSession.updated_at = now;
-      if (activeSession.duration > 0) {
-        mergeIntoMap(logMap, [activeSession]);
-        saveToLocalStorage();
-        await flushActiveSession();
-      } else {
-        logMap.delete(activeSession.id);
-        saveToLocalStorage();
-      }
-      activeSession = null;
-    }
-
-    updateStatusUi();
-    render();
   }
 
   function exportCsv() {
-    const allLogs = getSortedLogs();
-    const rowsToExport =
-      selectedDate === 'ALL'
-        ? allLogs
-        : allLogs.filter((r) => r.date === selectedDate);
+    const records = selectedDate === 'ALL'
+      ? getSortedLogs()
+      : getSortedLogs().filter((r) => r.date === selectedDate);
 
-    const header = 'task,date,start_time,duration';
-    const lines = rowsToExport.map((r) => {
+    const lines = ['date,hours,minut,start,end,task'];
+    for (const r of records) {
+      const { hours, minut } = formatHoursMinutes(r.duration);
+      const end = getEndTime(r.date, r.start_time, r.duration);
       const safeTask = `"${String(r.task || '').replace(/"/g, '""')}"`;
-      return `${safeTask},${r.date},${r.start_time},${Math.max(0, Math.round(Number(r.duration) || 0))}`;
-    });
-    const csvContent = [header, ...lines].join('\n');
+      lines.push(`${r.date},${hours},${minut},${r.start_time},${end},${safeTask}`);
+    }
 
-    const fileDate = selectedDate !== 'ALL' ? selectedDate : formatDateLocal();
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `tracker-${fileDate}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tracker-${selectedDate.toLowerCase()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     URL.revokeObjectURL(url);
   }
 
   async function clearAllLogs() {
-    clearEpoch += 1;
-    if (isTracking) {
-      await stopTracking();
-    }
+    clearEpoch++;
     logMap.clear();
-    selectedDate = 'ALL';
-    lastRenderKey = '';
-    lastDatesKey = '';
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
-    render();
-
-    await Promise.allSettled([
-      fetchJsonWithTimeout(getApiUrl('/api/logs'), { method: 'DELETE' }, 5000),
-      fetchJsonWithTimeout(getApiUrl(LOCAL_DAEMON_URL), { method: 'DELETE' }, LOCAL_TIMEOUT_MS)
-    ]);
-  }
-
-  function insertDictatedTask(rawText) {
-    const task = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-    if (!task) return;
-
-    const now = Date.now();
-    const date = formatDateLocal(now);
-    const start_time = formatTimeLocal(now);
-    const record = sanitizeRecord({
-      id: `web_${date}_${start_time}_${now % 1000}`,
-      task,
-      date,
-      start_time,
-      duration: 0,
-      device: 'web',
-      updated_at: now
-    });
-    if (!record) return;
-
-    mergeIntoMap(logMap, [record]);
     saveToLocalStorage();
     render();
-
-    const body = JSON.stringify({ records: [record] });
-    void Promise.allSettled([
-      fetchJsonWithTimeout(getApiUrl('/api/logs'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body
-      }, 5000),
-      fetchJsonWithTimeout(getApiUrl(LOCAL_DAEMON_URL), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body
-      }, LOCAL_TIMEOUT_MS)
-    ]);
-  }
-
-  function toggleVoiceDictation() {
-    if (isListening && recognition) {
-      recognition.stop();
-      return;
-    }
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      statusTextEl.textContent = 'VOICE UNSUPPORTED';
-      statusTextEl.dataset.active = 'false';
-      setTimeout(updateStatusUi, 2000);
-      return;
-    }
-
-    recognition = new SpeechRecognition();
-    recognition.lang = navigator.language || 'en-US';
-    recognition.interimResults = false;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
-
-    isListening = true;
-    btnVoice.setAttribute('aria-pressed', 'true');
-    statusTextEl.textContent = 'LISTENING...';
-    statusTextEl.dataset.active = 'true';
-
-    recognition.onresult = (event) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript || '';
-      insertDictatedTask(transcript);
-    };
-
-    recognition.onerror = () => {
-      isListening = false;
-      btnVoice.setAttribute('aria-pressed', 'false');
-      updateStatusUi();
-    };
-
-    recognition.onend = () => {
-      isListening = false;
-      recognition = null;
-      btnVoice.setAttribute('aria-pressed', 'false');
-      updateStatusUi();
-    };
-
     try {
-      recognition.start();
+      await fetch(getApiUrl('/api/logs'), { method: 'DELETE' });
     } catch {
-      isListening = false;
-      recognition = null;
-      btnVoice.setAttribute('aria-pressed', 'false');
-      updateStatusUi();
+      // Ignore network errors
     }
   }
 
-  btnVoice.addEventListener('click', () => {
-    toggleVoiceDictation();
-  });
-
-  btnTrack.addEventListener('click', () => {
-    if (isTracking) {
-      void stopTracking();
-    } else {
-      void startTracking();
-    }
-  });
-
-  btnCsv.addEventListener('click', () => {
-    exportCsv();
-  });
-
-  btnClear.addEventListener('click', () => {
-    void clearAllLogs();
-  });
-
-  dateFilterEl.addEventListener('change', () => {
-    selectedDate = dateFilterEl.value || 'ALL';
-    lastRenderKey = '';
+  btnVoice.addEventListener('click', toggleDictation);
+  btnCsv.addEventListener('click', exportCsv);
+  btnClear.addEventListener('click', clearAllLogs);
+  dateFilterEl.addEventListener('change', (e) => {
+    selectedDate = e.target.value || 'ALL';
     render();
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      void syncLogs();
-    } else if (isTracking && activeSession) {
-      void flushActiveSession();
-    }
-  });
-
-  window.addEventListener('pagehide', () => {
-    if (isTracking && activeSession) {
-      const clean = sanitizeRecord(activeSession);
-      if (clean && clean.duration > 0 && navigator.sendBeacon) {
-        const blob = new Blob([JSON.stringify({ records: [clean] })], {
-          type: 'application/json'
-        });
-        navigator.sendBeacon(getApiUrl('/api/logs'), blob);
-      }
-    }
-  });
-
-  // Initial hydration + 5s live poll
   loadFromLocalStorage();
-  updateStatusUi();
+  updateStatusUI();
   render();
-  void syncLogs();
-
-  setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      void syncLogs();
-    }
-  }, POLL_INTERVAL_MS);
-})();
-
-(() => {
-  ['task-input-1', 'task-input-2'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    try { el.value = localStorage.getItem(`tracker:${id}`) || ''; } catch {}
-    el.addEventListener('input', () => {
-      try { localStorage.setItem(`tracker:${id}`, el.value); } catch {}
-    });
-  });
+  loadFromServer();
 })();
