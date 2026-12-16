@@ -178,11 +178,11 @@ body {
 }
 
 .col-start {
-  width: 58px;
+  width: 76px;
 }
 
 .col-end {
-  width: 58px;
+  width: 76px;
 }
 
 .col-task {
@@ -233,10 +233,33 @@ body {
 
   .col-start,
   .col-end {
-    width: 48px;
+    width: 66px;
   }
 
   .btn {
     padding: 5px 8px;
   }
+}
+
+.focus-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.focus-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid #2a2a2a;
+  color: #e5e5e5;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.focus-input:focus {
+  border-color: #666;
 }

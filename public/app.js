@@ -277,8 +277,10 @@
   function formatCompactTime(time24) {
     const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
     if (!m) return String(time24 || '');
-    const h = Number(m[1]) % 12 || 12;
-    return `${h}${m[2]}`;
+    const rawH = Number(m[1]);
+    const period = rawH >= 12 ? 'PM' : 'AM';
+    const h = rawH % 12 || 12;
+    return `${h}${m[2]} ${period}`;
   }
 
   function formatCompactEndTime(time24, durationSec) {
@@ -286,9 +288,11 @@
     if (!m) return '';
     const startSec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0);
     const endTotalSec = (startSec + (Number(durationSec) || 0)) % 86400;
-    const endH = Math.floor(endTotalSec / 3600) % 12 || 12;
+    const endRawH = Math.floor(endTotalSec / 3600);
+    const period = endRawH >= 12 ? 'PM' : 'AM';
+    const endH = endRawH % 12 || 12;
     const endM = Math.floor((endTotalSec % 3600) / 60);
-    return `${endH}${String(endM).padStart(2, '0')}`;
+    return `${endH}${String(endM).padStart(2, '0')} ${period}`;
   }
 
   function render() {
@@ -773,4 +777,15 @@
       void syncLogs();
     }
   }, POLL_INTERVAL_MS);
+})();
+
+(() => {
+  ['task-input-1', 'task-input-2'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    try { el.value = localStorage.getItem(`tracker:${id}`) || ''; } catch {}
+    el.addEventListener('input', () => {
+      try { localStorage.setItem(`tracker:${id}`, el.value); } catch {}
+    });
+  });
 })();
