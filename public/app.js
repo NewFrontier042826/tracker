@@ -293,8 +293,8 @@
       tasks: [''],
       date: sourceRecord.date,
       start_time: sourceRecord.start_time,
-      duration: sourceRecord.duration || 0,
-      merged: false,
+      duration: 0,
+      merged: true,
       isBlank: true,
       device: 'web',
       updated_at: now
