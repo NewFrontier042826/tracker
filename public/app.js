@@ -532,8 +532,10 @@
       const rowTaskDone = Array.isArray(r.taskDone) ? r.taskDone : [];
       for (let colIdx = 0; colIdx < taskCols; colIdx++) {
         const colDur = getTaskDuration(r, colIdx);
-        const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(colDur);
-        const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, colDur));
+        const isDone = Boolean(rowTaskDone[colIdx]);
+        const hasEnded = !r.isLive && (isDone || colDur > 0);
+        const { hours, minut } = hasEnded ? formatHoursMinutes(colDur) : { hours: '', minut: '' };
+        const end = hasEnded ? formatTime12h(getEndTime(r.date, r.start_time, colDur)) : '';
 
         const td = document.createElement('td');
         td.className = 'col-task';
@@ -543,7 +545,6 @@
         const mainRow = document.createElement('div');
         mainRow.className = 'task-cell-main';
 
-        const isDone = Boolean(rowTaskDone[colIdx]);
         const input = document.createElement('input');
         input.type = 'text';
         input.className = isDone ? 'task-cell-input is-done' : 'task-cell-input';
@@ -602,11 +603,14 @@
     for (const r of records) {
       const start = formatTime12h(r.start_time);
       const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
+      const rowTaskDone = Array.isArray(r.taskDone) ? r.taskDone : [];
       const cols = [];
       for (let i = 0; i < taskCols; i++) {
         const colDur = getTaskDuration(r, i);
-        const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(colDur);
-        const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, colDur));
+        const isDone = Boolean(rowTaskDone[i]);
+        const hasEnded = !r.isLive && (isDone || colDur > 0);
+        const { hours, minut } = hasEnded ? formatHoursMinutes(colDur) : { hours: '', minut: '' };
+        const end = hasEnded ? formatTime12h(getEndTime(r.date, r.start_time, colDur)) : '';
         const safeTask = `"${String(rowTasks[i] || '').replace(/"/g, '""')}"`;
         cols.push(`${start},${end},${safeTask},${hours},${minut}`);
       }
