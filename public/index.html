@@ -12,7 +12,6 @@
     <header class="top-bar">
       <div class="brand-group">
         <span class="brand">TRACKER</span>
-        <span id="status-text" class="status-text" aria-live="polite">IDLE</span>
       </div>
       <div class="actions">
         <button id="btn-csv" type="button" class="btn">CSV</button>
@@ -20,17 +19,19 @@
       </div>
     </header>
 
-    <section class="dictate-hero" aria-label="Voice Dictation">
-      <div class="dictate-controls">
-        <button id="btn-start" type="button" class="btn-voice-huge" aria-pressed="false">
-          START
-        </button>
-        <button id="btn-end" type="button" class="btn-voice-huge" disabled>
-          END
-        </button>
-      </div>
-      <p id="dictation-preview" class="dictation-preview" aria-live="polite"></p>
-    </section>
+    <form id="manual-form" class="manual-entry" aria-label="Add entry">
+      <input
+        id="task-input"
+        type="text"
+        class="task-input"
+        placeholder="Task..."
+        autocomplete="off"
+        maxlength="160"
+        aria-label="Task"
+        required
+      >
+      <button id="btn-add" type="submit" class="btn-add" aria-label="Add entry">+</button>
+    </form>
 
     <section class="filter-bar" aria-label="Filter and summary">
       <select id="date-filter" class="date-select" aria-label="Filter by date">

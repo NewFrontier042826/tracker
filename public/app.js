@@ -5,10 +5,8 @@
   const MAX_LOCAL_RECORDS = 2000;
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
-  const statusTextEl = document.getElementById('status-text');
-  const btnStart = document.getElementById('btn-start');
-  const btnEnd = document.getElementById('btn-end');
-  const dictationPreviewEl = document.getElementById('dictation-preview');
+  const manualFormEl = document.getElementById('manual-form');
+  const taskInputEl = document.getElementById('task-input');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
   const dateFilterEl = document.getElementById('date-filter');
@@ -21,14 +19,6 @@
   let lastRenderKey = '';
   let lastDatesKey = '';
   let clearEpoch = 0;
-
-  // Voice dictation state
-  let isListening = false;
-  let recognition = null;
-  let recordingStartMs = 0;
-  let finalTranscript = '';
-  let liveTranscript = '';
-  let liveTickTimer = null;
 
   function getWorkspaceKey() {
     try {
@@ -196,28 +186,19 @@
     }
   }
 
-  function updateStatusUI() {
-    btnStart.disabled = isListening;
-    btnStart.setAttribute('aria-pressed', isListening ? 'true' : 'false');
-    btnEnd.disabled = !isListening;
-    statusTextEl.textContent = isListening ? 'LISTENING...' : 'IDLE';
-    statusTextEl.dataset.active = isListening ? 'true' : 'false';
-  }
-
-  function commitDictation(text, startMs) {
+  function addManualEntry(text) {
     const cleanText = String(text || '').replace(/\s+/g, ' ').trim();
     if (!cleanText) return;
 
     const now = Date.now();
-    const duration = Math.max(1, Math.round((now - (startMs || now)) / 1000));
-    const date = formatDateLocal(startMs || now);
-    const start_time = formatTimeLocal(startMs || now);
+    const date = formatDateLocal(now);
+    const start_time = formatTimeLocal(now);
     const record = sanitizeRecord({
       id: `web_${date}_${start_time}_${Math.random().toString(36).slice(2, 6)}`,
       task: cleanText,
       date,
       start_time,
-      duration,
+      duration: 0,
       device: 'web',
       updated_at: now
     });
@@ -227,104 +208,6 @@
     saveToLocalStorage();
     render();
     pushRecordToServer(record);
-  }
-
-  function startDictation() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      dictationPreviewEl.textContent = 'Voice dictation is not supported in this browser.';
-      return;
-    }
-
-    if (isListening) return;
-
-    finalTranscript = '';
-    liveTranscript = '';
-    recordingStartMs = Date.now();
-    dictationPreviewEl.textContent = 'Listening...';
-
-    recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
-
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal) {
-          finalTranscript += (finalTranscript ? ' ' : '') + res[0].transcript;
-        } else {
-          interim += res[0].transcript;
-        }
-      }
-      liveTranscript = `${finalTranscript}${interim ? ' ' + interim : ''}`.trim();
-      dictationPreviewEl.textContent = liveTranscript || 'Listening...';
-      render();
-    };
-
-    recognition.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        dictationPreviewEl.textContent = 'Microphone permission denied.';
-      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
-        dictationPreviewEl.textContent = `Dictation error: ${event.error}`;
-      }
-    };
-
-    recognition.onend = () => {
-      const wasListening = isListening;
-      isListening = false;
-      if (liveTickTimer) {
-        clearInterval(liveTickTimer);
-        liveTickTimer = null;
-      }
-      updateStatusUI();
-      if (wasListening && (finalTranscript.trim() || liveTranscript.trim())) {
-        const textToLog = (finalTranscript || liveTranscript).trim();
-        commitDictation(textToLog, recordingStartMs);
-        dictationPreviewEl.textContent = `Logged: ${textToLog}`;
-      } else if (!dictationPreviewEl.textContent.startsWith('Microphone') && !dictationPreviewEl.textContent.startsWith('Dictation error')) {
-        dictationPreviewEl.textContent = '';
-      }
-      finalTranscript = '';
-      liveTranscript = '';
-      recognition = null;
-      render();
-    };
-
-    try {
-      isListening = true;
-      updateStatusUI();
-      recognition.start();
-      liveTickTimer = setInterval(render, 1000);
-      render();
-    } catch {
-      isListening = false;
-      if (liveTickTimer) {
-        clearInterval(liveTickTimer);
-        liveTickTimer = null;
-      }
-      updateStatusUI();
-      dictationPreviewEl.textContent = 'Could not start microphone.';
-    }
-  }
-
-  function stopDictation() {
-    if (!isListening || !recognition) return;
-    try {
-      recognition.stop();
-    } catch {
-      isListening = false;
-      updateStatusUI();
-    }
-  }
-
-  function toggleDictation() {
-    if (isListening) {
-      stopDictation();
-    } else {
-      startDictation();
-    }
   }
 
   function getEndTime(date, startTime, durationSec) {
@@ -375,20 +258,6 @@
     const visible = selectedDate === 'ALL'
       ? allRecords
       : allRecords.filter((r) => r.date === selectedDate);
-
-    if (isListening) {
-      const liveDate = formatDateLocal(recordingStartMs);
-      if (selectedDate === 'ALL' || selectedDate === liveDate) {
-        visible.unshift({
-          id: '__live__',
-          isLive: true,
-          date: liveDate,
-          start_time: formatTimeLocal(recordingStartMs),
-          duration: 0,
-          task: liveTranscript || 'Listening...'
-        });
-      }
-    }
 
     const totalSec = visible.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
     totalTextEl.textContent = `TOTAL ${formatDuration(totalSec)}`;
@@ -515,8 +384,14 @@
     }
   }
 
-  btnStart.addEventListener('click', startDictation);
-  btnEnd.addEventListener('click', stopDictation);
+  manualFormEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = taskInputEl.value.trim();
+    if (!text) return;
+    addManualEntry(text);
+    taskInputEl.value = '';
+    taskInputEl.focus();
+  });
   btnCsv.addEventListener('click', exportCsv);
   btnClear.addEventListener('click', clearAllLogs);
   dateFilterEl.addEventListener('change', (e) => {
@@ -525,7 +400,6 @@
   });
 
   loadFromLocalStorage();
-  updateStatusUI();
   render();
   loadFromServer();
 })();

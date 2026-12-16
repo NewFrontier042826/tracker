@@ -145,59 +145,56 @@ body {
   font-weight: 600;
 }
 
-.dictate-hero {
+.manual-entry {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 36px 16px 28px;
+  gap: 8px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--border);
-  gap: 14px;
 }
 
-.dictate-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  width: 100%;
-}
-
-.btn-voice-huge {
-  appearance: none;
-  width: min(100%, 220px);
-  min-height: 120px;
-  border: 2px solid var(--fg);
+.task-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-mono);
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  font-size: 13px;
+  padding: 8px 10px;
 }
 
-.btn-voice-huge:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.btn-voice-huge:hover {
-  background: var(--surface);
-}
-
-.btn-voice-huge:active {
-  transform: scale(0.99);
-}
-
-.btn-voice-huge:focus-visible {
+.task-input:focus-visible {
   outline: 2px solid var(--fg);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 
-.btn-voice-huge[aria-pressed="true"] {
-  background: var(--accent-bg);
+.btn-add {
+  appearance: none;
+  border: 1px solid var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-add:hover {
+  opacity: 0.85;
+}
+
+.btn-add:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
   color: var(--accent-fg);
   border-color: var(--accent-bg);
 }
