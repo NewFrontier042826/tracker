@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TRACKER</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <span class="brand">TRACKER</span>
+        <span id="status-text" class="status-text" aria-live="polite">IDLE</span>
+      </div>
+      <div class="actions">
+        <button id="btn-track" type="button" class="btn" aria-pressed="false">TRACK</button>
+        <button id="btn-csv" type="button" class="btn">CSV</button>
+        <button id="btn-clear" type="button" class="btn">CLEAR</button>
+      </div>
+    </header>
+
+    <section class="filter-bar" aria-label="Filter and summary">
+      <select id="date-filter" class="date-select" aria-label="Filter by date">
+        <option value="ALL">ALL</option>
+      </select>
+      <span id="total-text" class="total-text">TOTAL 00:00:00</span>
+    </section>
+
+    <div class="table-wrap">
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th scope="col" class="col-task">TASK</th>
+            <th scope="col" class="col-date">DATE</th>
+            <th scope="col" class="col-start">START</th>
+            <th scope="col" class="col-dur">DUR</th>
+          </tr>
+        </thead>
+        <tbody id="log-body">
+          <tr class="empty-row">
+            <td colspan="4">No activity logged.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

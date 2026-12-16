@@ -1,0 +1,15 @@
+{
+  "name": "tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lightweight cross-platform background screen activity tracker",
+  "scripts": {
+    "start": "node desktop/daemon.mjs",
+    "self-test": "node desktop/daemon.mjs --self-test",
+    "test": "node tests/verify.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
