@@ -10,6 +10,7 @@
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
   const statusTextEl = document.getElementById('status-text');
+  const btnVoice = document.getElementById('btn-voice');
   const btnTrack = document.getElementById('btn-track');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
@@ -27,6 +28,8 @@
 
   // Browser auto-capture state
   let isTracking = false;
+  let isListening = false;
+  let recognition = null;
   let activeSession = null;
   let tickTimer = null;
   let flushTimer = null;
@@ -263,6 +266,24 @@
     dateFilterEl.value = selectedDate;
   }
 
+  function formatDisplayDate(isoDate) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ''));
+    if (!m) return String(isoDate || '');
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+    return `${m[2]}/${m[3]}/${m[1].slice(2)} (${day})`;
+  }
+
+  function formatDisplayTime(time24) {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
+    if (!m) return String(time24 || '');
+    let h = Number(m[1]);
+    const period = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    const sec = m[3] ? `:${m[3]}` : '';
+    return `${h}:${m[2]}${sec} ${period}`;
+  }
+
   function render() {
     const allLogs = getSortedLogs();
     updateDateOptions(allLogs);
@@ -294,6 +315,7 @@
     }
 
     const fragment = document.createDocumentFragment();
+    let lastDate = '';
     for (const row of visibleLogs) {
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
@@ -304,11 +326,12 @@
 
       const tdDate = document.createElement('td');
       tdDate.className = 'cell-date';
-      tdDate.textContent = row.date;
+      tdDate.textContent = row.date !== lastDate ? formatDisplayDate(row.date) : '';
+      lastDate = row.date;
 
       const tdStart = document.createElement('td');
       tdStart.className = 'cell-start';
-      tdStart.textContent = row.start_time;
+      tdStart.textContent = formatDisplayTime(row.start_time);
 
       const tdDur = document.createElement('td');
       tdDur.className = 'cell-dur';
@@ -562,6 +585,100 @@
       fetchJsonWithTimeout(getApiUrl(LOCAL_DAEMON_URL), { method: 'DELETE' }, LOCAL_TIMEOUT_MS)
     ]);
   }
+
+  function insertDictatedTask(rawText) {
+    const task = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!task) return;
+
+    const now = Date.now();
+    const date = formatDateLocal(now);
+    const start_time = formatTimeLocal(now);
+    const record = sanitizeRecord({
+      id: `web_${date}_${start_time}_${now % 1000}`,
+      task,
+      date,
+      start_time,
+      duration: 0,
+      device: 'web',
+      updated_at: now
+    });
+    if (!record) return;
+
+    mergeIntoMap(logMap, [record]);
+    saveToLocalStorage();
+    render();
+
+    const body = JSON.stringify({ records: [record] });
+    void Promise.allSettled([
+      fetchJsonWithTimeout(getApiUrl('/api/logs'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      }, 5000),
+      fetchJsonWithTimeout(getApiUrl(LOCAL_DAEMON_URL), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      }, LOCAL_TIMEOUT_MS)
+    ]);
+  }
+
+  function toggleVoiceDictation() {
+    if (isListening && recognition) {
+      recognition.stop();
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      statusTextEl.textContent = 'VOICE UNSUPPORTED';
+      statusTextEl.dataset.active = 'false';
+      setTimeout(updateStatusUi, 2000);
+      return;
+    }
+
+    recognition = new SpeechRecognition();
+    recognition.lang = navigator.language || 'en-US';
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    isListening = true;
+    btnVoice.setAttribute('aria-pressed', 'true');
+    statusTextEl.textContent = 'LISTENING...';
+    statusTextEl.dataset.active = 'true';
+
+    recognition.onresult = (event) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || '';
+      insertDictatedTask(transcript);
+    };
+
+    recognition.onerror = () => {
+      isListening = false;
+      btnVoice.setAttribute('aria-pressed', 'false');
+      updateStatusUi();
+    };
+
+    recognition.onend = () => {
+      isListening = false;
+      recognition = null;
+      btnVoice.setAttribute('aria-pressed', 'false');
+      updateStatusUi();
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      isListening = false;
+      recognition = null;
+      btnVoice.setAttribute('aria-pressed', 'false');
+      updateStatusUi();
+    }
+  }
+
+  btnVoice.addEventListener('click', () => {
+    toggleVoiceDictation();
+  });
 
   btnTrack.addEventListener('click', () => {
     if (isTracking) {
