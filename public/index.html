@@ -31,17 +31,17 @@
 
     <div class="table-wrap">
       <table class="log-table">
-        <thead>
-          <tr>
-            <th scope="col" class="col-task">TASK</th>
-            <th scope="col" class="col-date">DATE</th>
-            <th scope="col" class="col-start">START</th>
-            <th scope="col" class="col-dur">DUR</th>
-          </tr>
-        </thead>
+        <colgroup>
+          <col class="col-date">
+          <col class="col-hours">
+          <col class="col-minut">
+          <col class="col-start">
+          <col class="col-end">
+          <col class="col-task">
+        </colgroup>
         <tbody id="log-body">
           <tr class="empty-row">
-            <td colspan="4">No activity logged.</td>
+            <td colspan="6">No activity logged.</td>
           </tr>
         </tbody>
       </table>

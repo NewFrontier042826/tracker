@@ -269,19 +269,26 @@
   function formatDisplayDate(isoDate) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ''));
     if (!m) return String(isoDate || '');
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
-    return `${m[2]}/${m[3]}/${m[1].slice(2)} (${day})`;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthName = months[Number(m[2]) - 1] || m[2];
+    return `${monthName} ${Number(m[3])}`;
   }
 
-  function formatDisplayTime(time24) {
+  function formatCompactTime(time24) {
     const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
     if (!m) return String(time24 || '');
-    let h = Number(m[1]);
-    const period = h >= 12 ? 'PM' : 'AM';
-    h = h % 12 || 12;
-    const sec = m[3] ? `:${m[3]}` : '';
-    return `${h}:${m[2]}${sec} ${period}`;
+    const h = Number(m[1]) % 12 || 12;
+    return `${h}${m[2]}`;
+  }
+
+  function formatCompactEndTime(time24, durationSec) {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(time24 || ''));
+    if (!m) return '';
+    const startSec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0);
+    const endTotalSec = (startSec + (Number(durationSec) || 0)) % 86400;
+    const endH = Math.floor(endTotalSec / 3600) % 12 || 12;
+    const endM = Math.floor((endTotalSec % 3600) / 60);
+    return `${endH}${String(endM).padStart(2, '0')}`;
   }
 
   function render() {
@@ -307,7 +314,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 4;
+      td.colSpan = 6;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.replaceChildren(tr);
@@ -317,27 +324,60 @@
     const fragment = document.createDocumentFragment();
     let lastDate = '';
     for (const row of visibleLogs) {
+      if (row.date !== lastDate) {
+        lastDate = row.date;
+        const headerTr = document.createElement('tr');
+        headerTr.className = 'group-row';
+
+        const hDate = document.createElement('td');
+        hDate.className = 'cell-date';
+        hDate.textContent = formatDisplayDate(row.date);
+
+        const hHours = document.createElement('td');
+        hHours.textContent = 'hours';
+
+        const hMinut = document.createElement('td');
+        hMinut.textContent = 'minut';
+
+        const hEmpty1 = document.createElement('td');
+        const hEmpty2 = document.createElement('td');
+        const hEmpty3 = document.createElement('td');
+
+        headerTr.append(hDate, hHours, hMinut, hEmpty1, hEmpty2, hEmpty3);
+        fragment.appendChild(headerTr);
+      }
+
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
+
+      const totalMins = Math.floor((Number(row.duration) || 0) / 60);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+
+      const tdDate = document.createElement('td');
+      tdDate.className = 'cell-date';
+
+      const tdHours = document.createElement('td');
+      tdHours.className = 'cell-hours';
+      tdHours.textContent = hrs > 0 ? String(hrs) : '';
+
+      const tdMinut = document.createElement('td');
+      tdMinut.className = 'cell-minut';
+      tdMinut.textContent = String(mins);
+
+      const tdStart = document.createElement('td');
+      tdStart.className = 'cell-start';
+      tdStart.textContent = formatCompactTime(row.start_time);
+
+      const tdEnd = document.createElement('td');
+      tdEnd.className = 'cell-end';
+      tdEnd.textContent = formatCompactEndTime(row.start_time, row.duration);
 
       const tdTask = document.createElement('td');
       tdTask.className = 'cell-task';
       tdTask.textContent = row.task;
 
-      const tdDate = document.createElement('td');
-      tdDate.className = 'cell-date';
-      tdDate.textContent = row.date !== lastDate ? formatDisplayDate(row.date) : '';
-      lastDate = row.date;
-
-      const tdStart = document.createElement('td');
-      tdStart.className = 'cell-start';
-      tdStart.textContent = formatDisplayTime(row.start_time);
-
-      const tdDur = document.createElement('td');
-      tdDur.className = 'cell-dur';
-      tdDur.textContent = formatDuration(row.duration);
-
-      tr.append(tdTask, tdDate, tdStart, tdDur);
+      tr.append(tdDate, tdHours, tdMinut, tdStart, tdEnd, tdTask);
       fragment.appendChild(tr);
     }
 

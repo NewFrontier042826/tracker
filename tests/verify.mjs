@@ -143,7 +143,7 @@ async function testDaemonHttpAndCrossPlatformMerge() {
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
     assert.ok(html.includes('TRACKER'));
-    assert.ok(html.includes('TASK'));
+    assert.ok(html.includes('log-body'));
 
     // Cross-platform upsert: win + android + ios
     const payload = {

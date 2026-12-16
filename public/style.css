@@ -154,62 +154,67 @@ body {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+  font-size: 13px;
 }
 
-.log-table th,
 .log-table td {
-  padding: 8px 6px;
-  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+  border: 1px solid var(--border);
   text-align: left;
-  vertical-align: top;
+  vertical-align: middle;
+  line-height: 1.35;
 }
 
-.log-table th {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+.col-date {
+  width: 84px;
+}
+
+.col-hours {
+  width: 52px;
+}
+
+.col-minut {
+  width: 52px;
+}
+
+.col-start {
+  width: 58px;
+}
+
+.col-end {
+  width: 58px;
 }
 
 .col-task {
   width: auto;
 }
 
-.col-date {
-  width: 108px;
+.group-row td {
+  font-weight: 400;
 }
 
-.col-start {
-  width: 84px;
+.cell-date {
+  white-space: nowrap;
 }
 
-.col-dur {
-  width: 84px;
+.cell-hours,
+.cell-minut,
+.cell-start,
+.cell-end {
   text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cell-task {
   word-break: break-word;
 }
 
-.cell-date,
-.cell-start,
-.cell-dur {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.cell-dur {
-  text-align: right !important;
-}
-
 .empty-row td {
   color: var(--muted);
   font-size: 13px;
-  padding: 20px 6px;
+  padding: 20px 8px;
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 560px) {
@@ -218,12 +223,17 @@ body {
   }
 
   .col-date {
-    width: 92px;
+    width: 68px;
+  }
+
+  .col-hours,
+  .col-minut {
+    width: 44px;
   }
 
   .col-start,
-  .col-dur {
-    width: 72px;
+  .col-end {
+    width: 48px;
   }
 
   .btn {
