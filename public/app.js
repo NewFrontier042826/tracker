@@ -306,6 +306,30 @@
     pushRecordToServer(record);
   }
 
+  function sliceRowToParallel(id) {
+    const existing = logMap.get(id);
+    if (!existing) return;
+    if (taskCols < 2) {
+      taskCols = 2;
+      saveTaskCols();
+    }
+    if (existing.merged) {
+      const updated = sanitizeRecord({
+        ...existing,
+        merged: false,
+        isBlank: true,
+        updated_at: Date.now()
+      });
+      if (!updated) return;
+      logMap.set(id, updated);
+      saveToLocalStorage();
+      render();
+      pushRecordToServer(updated);
+    } else {
+      addTaskColumn();
+    }
+  }
+
   function toggleMergeRow(id) {
     const existing = logMap.get(id);
     if (!existing) return;
@@ -554,7 +578,7 @@
         addParBtn.textContent = 'add parallel';
         addParBtn.title = 'Add parallel task';
         addParBtn.setAttribute('aria-label', 'Add parallel task');
-        addParBtn.addEventListener('click', () => addParallelRow(r));
+        addParBtn.addEventListener('click', () => sliceRowToParallel(r.id));
         wrap.appendChild(addParBtn);
 
         actionTd.appendChild(wrap);
