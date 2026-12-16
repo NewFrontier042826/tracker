@@ -257,6 +257,28 @@ body {
   width: auto;
 }
 
+.col-action {
+  width: 64px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.btn-delete-entry {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #d4d4d4;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #525252;
+  cursor: pointer;
+}
+
+.btn-delete-entry:hover {
+  border-color: #ef4444;
+  color: #dc2626;
+}
+
 .group-row td {
   font-weight: 400;
 }

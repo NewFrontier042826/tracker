@@ -208,6 +208,15 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'DELETE') {
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const deleteId = String(reqUrl.searchParams.get('id') || '').trim();
+    if (deleteId) {
+      const bucket = getBucket(key);
+      bucket.delete(deleteId);
+      persistStoreToDisk();
+      sendJson(res, 200, { ok: true, deletedId: deleteId, logs: Array.from(bucket.values()) });
+      return;
+    }
     memoryStore.set(key, new Map());
     persistStoreToDisk();
     sendJson(res, 200, { ok: true, logs: [] });

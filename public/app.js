@@ -406,7 +406,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 6;
+      td.colSpan = 7;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.appendChild(tr);
@@ -419,7 +419,7 @@
         currentDate = r.date;
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
-        const headers = [r.date, 'hours', 'minut', 'start', 'end', 'task'];
+        const headers = [r.date, 'hours', 'minut', 'start', 'end', 'task', ''];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
@@ -449,6 +449,19 @@
         td.textContent = cell.text;
         tr.appendChild(td);
       }
+
+      const actionTd = document.createElement('td');
+      actionTd.className = 'col-action';
+      if (!r.isLive && r.id) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-delete-entry';
+        delBtn.textContent = 'delete';
+        delBtn.setAttribute('aria-label', `Delete ${r.task || 'entry'}`);
+        delBtn.addEventListener('click', () => deleteEntry(r.id));
+        actionTd.appendChild(delBtn);
+      }
+      tr.appendChild(actionTd);
       logBodyEl.appendChild(tr);
     }
   }
@@ -476,6 +489,18 @@
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  async function deleteEntry(id) {
+    if (!id) return;
+    logMap.delete(id);
+    saveToLocalStorage();
+    render();
+    try {
+      await fetch(getApiUrl(`/api/logs?id=${encodeURIComponent(id)}`), { method: 'DELETE' });
+    } catch {
+      // Ignore network errors
+    }
   }
 
   async function clearAllLogs() {
