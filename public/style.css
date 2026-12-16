@@ -350,3 +350,59 @@ body {
 .focus-input:focus {
   border-color: #666;
 }
+
+.task-inputs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+
+.col-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.col-controls .btn[hidden] {
+  display: none;
+}
+
+.action-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-parallel-row {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 5px;
+  cursor: pointer;
+}
+
+.btn-parallel-row:hover {
+  color: var(--fg);
+  border-color: var(--fg);
+}
+
+.task-cell-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+
+.task-cell-input:focus {
+  background: var(--surface);
+}

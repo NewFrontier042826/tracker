@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Lightweight cross-platform background screen activity tracker",
   "scripts": {
-    "start": "node desktop/daemon.mjs",
+    "start": "node desktop/daemon.mjs --ocr",
     "self-test": "node desktop/daemon.mjs --self-test",
     "test": "node tests/verify.mjs"
   },
