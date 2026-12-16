@@ -393,7 +393,14 @@ body {
   border-color: var(--fg);
 }
 
+.task-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .task-cell-input {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   border: 0;
@@ -403,6 +410,17 @@ body {
   padding: 0;
   margin: 0;
   outline: none;
+}
+
+.task-cell-input.is-done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.btn-done-entry.is-done {
+  color: var(--fg);
+  border-color: var(--fg);
+  font-weight: 600;
 }
 
 .task-cell-input:focus {

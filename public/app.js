@@ -296,16 +296,20 @@
     pushRecordToServer(record);
   }
 
-  function completeEntry(id) {
+  function completeTask(id, colIdx) {
     const existing = logMap.get(id);
     if (!existing) return;
     const startMs = Date.parse(`${existing.date}T${existing.start_time}`);
     if (Number.isNaN(startMs)) return;
     const now = Date.now();
     const duration = Math.max(0, Math.round((now - startMs) / 1000));
+    const taskDone = Array.isArray(existing.taskDone) ? [...existing.taskDone] : [];
+    while (taskDone.length <= colIdx) taskDone.push(false);
+    taskDone[colIdx] = true;
     const updated = {
       ...existing,
       duration,
+      taskDone,
       updated_at: now
     };
     logMap.set(id, updated);
@@ -499,15 +503,6 @@
         parBtn.addEventListener('click', () => addParallelRow(r));
         wrap.appendChild(parBtn);
 
-        const doneBtn = document.createElement('button');
-        doneBtn.type = 'button';
-        doneBtn.className = 'btn-done-entry';
-        doneBtn.textContent = 'done';
-        doneBtn.title = 'Compute duration up to now';
-        doneBtn.setAttribute('aria-label', `Mark ${r.task || 'entry'} done`);
-        doneBtn.addEventListener('click', () => completeEntry(r.id));
-        wrap.appendChild(doneBtn);
-
         actionTd.appendChild(wrap);
       }
       tr.appendChild(actionTd);
@@ -525,17 +520,35 @@
       }
 
       const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
+      const rowTaskDone = Array.isArray(r.taskDone) ? r.taskDone : [];
       for (let colIdx = 0; colIdx < taskCols; colIdx++) {
         const td = document.createElement('td');
         td.className = 'col-task';
+        const cellWrap = document.createElement('div');
+        cellWrap.className = 'task-cell-wrap';
+
+        const isDone = Boolean(rowTaskDone[colIdx]);
         const input = document.createElement('input');
         input.type = 'text';
-        input.className = 'task-cell-input';
+        input.className = isDone ? 'task-cell-input is-done' : 'task-cell-input';
         input.value = rowTasks[colIdx] || '';
         input.maxLength = 160;
         input.setAttribute('aria-label', `Task column ${colIdx + 1}`);
         input.addEventListener('change', () => updateRecordTaskCell(r.id, colIdx, input.value));
-        td.appendChild(input);
+        cellWrap.appendChild(input);
+
+        if (!r.isLive && r.id) {
+          const doneBtn = document.createElement('button');
+          doneBtn.type = 'button';
+          doneBtn.className = isDone ? 'btn-done-entry is-done' : 'btn-done-entry';
+          doneBtn.textContent = 'done';
+          doneBtn.title = 'Compute duration up to now';
+          doneBtn.setAttribute('aria-label', `Mark ${rowTasks[colIdx] || `task ${colIdx + 1}`} done`);
+          doneBtn.addEventListener('click', () => completeTask(r.id, colIdx));
+          cellWrap.appendChild(doneBtn);
+        }
+
+        td.appendChild(cellWrap);
         tr.appendChild(td);
       }
 
