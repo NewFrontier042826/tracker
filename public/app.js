@@ -138,6 +138,12 @@
     const date = String(input.date || '').trim();
     const start_time = String(input.start_time || '').trim();
     const duration = Math.max(0, Math.round(Number(input.duration) || 0));
+    const taskDurations = Array.isArray(input.taskDurations)
+      ? input.taskDurations.map((d) => Math.max(0, Math.round(Number(d) || 0)))
+      : undefined;
+    const taskDone = Array.isArray(input.taskDone)
+      ? input.taskDone.map(Boolean)
+      : undefined;
     const device = VALID_DEVICES.has(input.device) ? input.device : 'web';
 
     if (!task) return null;
@@ -148,7 +154,7 @@
     const updated_at = Number(input.updated_at) || Date.now();
     const tasks = rawTasks && rawTasks.length > 0 ? rawTasks : [task];
 
-    return { id, task, tasks, date, start_time, duration, device, updated_at };
+    return { id, task, tasks, date, start_time, duration, taskDurations, taskDone, device, updated_at };
   }
 
   function sortLogsDesc(records) {
@@ -302,13 +308,18 @@
     const startMs = Date.parse(`${existing.date}T${existing.start_time}`);
     if (Number.isNaN(startMs)) return;
     const now = Date.now();
-    const duration = Math.max(0, Math.round((now - startMs) / 1000));
+    const colDur = Math.max(0, Math.round((now - startMs) / 1000));
+    const taskDurations = Array.isArray(existing.taskDurations) ? [...existing.taskDurations] : [];
+    while (taskDurations.length <= colIdx) taskDurations.push(0);
+    taskDurations[colIdx] = colDur;
     const taskDone = Array.isArray(existing.taskDone) ? [...existing.taskDone] : [];
     while (taskDone.length <= colIdx) taskDone.push(false);
     taskDone[colIdx] = true;
+    const duration = Math.max(existing.duration || 0, ...taskDurations);
     const updated = {
       ...existing,
       duration,
+      taskDurations,
       taskDone,
       updated_at: now
     };
@@ -316,6 +327,13 @@
     saveToLocalStorage();
     render();
     pushRecordToServer(updated);
+  }
+
+  function getTaskDuration(record, colIdx) {
+    if (Array.isArray(record.taskDurations) && colIdx < record.taskDurations.length) {
+      return Math.max(0, Number(record.taskDurations[colIdx]) || 0);
+    }
+    return colIdx === 0 ? (Number(record.duration) || 0) : 0;
   }
 
   function updateRecordTaskCell(id, colIdx, value) {
@@ -402,9 +420,10 @@
 
   function renderColgroup() {
     if (!logColgroupEl) return;
-    const cols = ['col-action', 'col-date', 'col-start', 'col-end'];
-    for (let i = 0; i < taskCols; i++) cols.push('col-task');
-    cols.push('col-hours', 'col-minut');
+    const cols = ['col-action', 'col-date'];
+    for (let i = 0; i < taskCols; i++) {
+      cols.push('col-start', 'col-end', 'col-task', 'col-hours', 'col-minut');
+    }
     logColgroupEl.innerHTML = '';
     for (const cls of cols) {
       const col = document.createElement('col');
@@ -437,7 +456,7 @@
     const renderKey = JSON.stringify({
       selectedDate,
       taskCols,
-      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task, r.tasks])
+      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task, r.tasks, r.taskDurations, r.taskDone])
     });
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
@@ -448,7 +467,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 6 + taskCols;
+      td.colSpan = 2 + taskCols * 5;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.appendChild(tr);
@@ -461,11 +480,10 @@
         currentDate = r.date;
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
-        const taskHeaders = [];
+        const headers = ['', ''];
         for (let i = 0; i < taskCols; i++) {
-          taskHeaders.push(i === 0 ? 'task' : `task ${i + 1}`);
+          headers.push('start', 'end', i === 0 ? 'task' : `task ${i + 1}`, 'hours', 'minut');
         }
-        const headers = ['', '', 'start', 'end', ...taskHeaders, 'hours', 'minut'];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
@@ -475,9 +493,7 @@
         logBodyEl.appendChild(groupTr);
       }
 
-      const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
       const start = formatTime12h(r.start_time);
-      const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
 
       const tr = document.createElement('tr');
       const actionTd = document.createElement('td');
@@ -507,21 +523,28 @@
       }
       tr.appendChild(actionTd);
 
-      const preCells = [
-        { text: '', cls: 'col-date' },
-        { text: start, cls: 'col-start num' },
-        { text: end, cls: 'col-end num' }
-      ];
-      for (const cell of preCells) {
-        const td = document.createElement('td');
-        td.className = cell.cls;
-        td.textContent = cell.text;
-        tr.appendChild(td);
-      }
+      const dateTd = document.createElement('td');
+      dateTd.className = 'col-date';
+      dateTd.textContent = '';
+      tr.appendChild(dateTd);
 
       const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
       const rowTaskDone = Array.isArray(r.taskDone) ? r.taskDone : [];
       for (let colIdx = 0; colIdx < taskCols; colIdx++) {
+        const colDur = getTaskDuration(r, colIdx);
+        const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(colDur);
+        const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, colDur));
+
+        const startTd = document.createElement('td');
+        startTd.className = 'col-start num';
+        startTd.textContent = start;
+        tr.appendChild(startTd);
+
+        const endTd = document.createElement('td');
+        endTd.className = 'col-end num';
+        endTd.textContent = end;
+        tr.appendChild(endTd);
+
         const td = document.createElement('td');
         td.className = 'col-task';
         const cellWrap = document.createElement('div');
@@ -550,17 +573,16 @@
 
         td.appendChild(cellWrap);
         tr.appendChild(td);
-      }
 
-      const postCells = [
-        { text: hours, cls: 'col-hours num' },
-        { text: minut, cls: 'col-minut num' }
-      ];
-      for (const cell of postCells) {
-        const td = document.createElement('td');
-        td.className = cell.cls;
-        td.textContent = cell.text;
-        tr.appendChild(td);
+        const hoursTd = document.createElement('td');
+        hoursTd.className = 'col-hours num';
+        hoursTd.textContent = hours;
+        tr.appendChild(hoursTd);
+
+        const minutTd = document.createElement('td');
+        minutTd.className = 'col-minut num';
+        minutTd.textContent = minut;
+        tr.appendChild(minutTd);
       }
       logBodyEl.appendChild(tr);
     }
@@ -571,21 +593,24 @@
       ? getSortedLogs()
       : getSortedLogs().filter((r) => r.date === selectedDate);
 
-    const taskHeaders = [];
+    const colHeaders = [];
     for (let i = 0; i < taskCols; i++) {
-      taskHeaders.push(i === 0 ? 'task' : `task ${i + 1}`);
+      const label = i === 0 ? 'task' : `task ${i + 1}`;
+      colHeaders.push(`start,end,${label},hours,minut`);
     }
-    const lines = [`date,hours,minut,start,end,${taskHeaders.join(',')}`];
+    const lines = [`date,${colHeaders.join(',')}`];
     for (const r of records) {
-      const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
       const start = formatTime12h(r.start_time);
-      const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
       const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
-      const safeTasks = [];
+      const cols = [];
       for (let i = 0; i < taskCols; i++) {
-        safeTasks.push(`"${String(rowTasks[i] || '').replace(/"/g, '""')}"`);
+        const colDur = getTaskDuration(r, i);
+        const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(colDur);
+        const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, colDur));
+        const safeTask = `"${String(rowTasks[i] || '').replace(/"/g, '""')}"`;
+        cols.push(`${start},${end},${safeTask},${hours},${minut}`);
       }
-      lines.push(`${formatDateMmDdYy(r.date)},${hours},${minut},${start},${end},${safeTasks.join(',')}`);
+      lines.push(`${formatDateMmDdYy(r.date)},${cols.join(',')}`);
     }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
