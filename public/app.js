@@ -311,7 +311,7 @@
         currentDate = r.date;
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
-        const headers = [formatDateMmDdYy(r.date), 'hours', 'minut', 'start', 'end', 'task', ''];
+        const headers = ['', formatDateMmDdYy(r.date), 'start', 'end', 'task', 'hours', 'minut'];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
@@ -326,22 +326,6 @@
       const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
 
       const tr = document.createElement('tr');
-      const cells = [
-        { text: '', cls: 'col-date' },
-        { text: hours, cls: 'col-hours num' },
-        { text: minut, cls: 'col-minut num' },
-        { text: start, cls: 'col-start num' },
-        { text: end, cls: 'col-end num' },
-        { text: r.task, cls: 'col-task' }
-      ];
-
-      for (const cell of cells) {
-        const td = document.createElement('td');
-        td.className = cell.cls;
-        td.textContent = cell.text;
-        tr.appendChild(td);
-      }
-
       const actionTd = document.createElement('td');
       actionTd.className = 'col-action';
       if (!r.isLive && r.id) {
@@ -354,6 +338,22 @@
         actionTd.appendChild(delBtn);
       }
       tr.appendChild(actionTd);
+
+      const cells = [
+        { text: '', cls: 'col-date' },
+        { text: start, cls: 'col-start num' },
+        { text: end, cls: 'col-end num' },
+        { text: r.task, cls: 'col-task' },
+        { text: hours, cls: 'col-hours num' },
+        { text: minut, cls: 'col-minut num' }
+      ];
+
+      for (const cell of cells) {
+        const td = document.createElement('td');
+        td.className = cell.cls;
+        td.textContent = cell.text;
+        tr.appendChild(td);
+      }
       logBodyEl.appendChild(tr);
     }
   }
