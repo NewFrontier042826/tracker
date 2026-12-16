@@ -375,6 +375,7 @@ body {
 }
 
 .btn-parallel-row,
+.btn-merge-row,
 .btn-done-entry {
   appearance: none;
   border: 1px solid var(--border);
@@ -388,6 +389,8 @@ body {
 }
 
 .btn-parallel-row:hover,
+.btn-merge-row:hover,
+.btn-merge-row.is-merged,
 .btn-done-entry:hover {
   color: var(--fg);
   border-color: var(--fg);

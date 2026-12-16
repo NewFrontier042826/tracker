@@ -145,8 +145,10 @@
       ? input.taskDone.map(Boolean)
       : undefined;
     const device = VALID_DEVICES.has(input.device) ? input.device : 'web';
+    const merged = Boolean(input.merged);
+    const isBlank = Boolean(input.isBlank);
 
-    if (!task) return null;
+    if (!task && !isBlank && !merged) return null;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
     if (!/^\d{2}:\d{2}:\d{2}$/.test(start_time)) return null;
 
@@ -154,7 +156,7 @@
     const updated_at = Number(input.updated_at) || Date.now();
     const tasks = rawTasks && rawTasks.length > 0 ? rawTasks : [task];
 
-    return { id, task, tasks, date, start_time, duration, taskDurations, taskDone, device, updated_at };
+    return { id, task, tasks, date, start_time, duration, taskDurations, taskDone, merged, isBlank, device, updated_at };
   }
 
   function sortLogsDesc(records) {
@@ -287,11 +289,13 @@
     const now = Date.now();
     const record = sanitizeRecord({
       id: `web_${sourceRecord.date}_${sourceRecord.start_time}_${Math.random().toString(36).slice(2, 6)}`,
-      task: '(parallel)',
-      tasks: ['(parallel)'],
+      task: '',
+      tasks: [''],
       date: sourceRecord.date,
       start_time: sourceRecord.start_time,
       duration: sourceRecord.duration || 0,
+      merged: false,
+      isBlank: true,
       device: 'web',
       updated_at: now
     });
@@ -300,6 +304,22 @@
     saveToLocalStorage();
     render();
     pushRecordToServer(record);
+  }
+
+  function toggleMergeRow(id) {
+    const existing = logMap.get(id);
+    if (!existing) return;
+    const updated = sanitizeRecord({
+      ...existing,
+      merged: !existing.merged,
+      isBlank: true,
+      updated_at: Date.now()
+    });
+    if (!updated) return;
+    logMap.set(id, updated);
+    saveToLocalStorage();
+    render();
+    pushRecordToServer(updated);
   }
 
   function completeTask(id, colIdx) {
@@ -456,7 +476,7 @@
     const renderKey = JSON.stringify({
       selectedDate,
       taskCols,
-      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task, r.tasks, r.taskDurations, r.taskDone])
+      rows: visible.map((r) => [r.id, r.date, r.start_time, r.duration, r.task, r.tasks, r.taskDurations, r.taskDone, Boolean(r.merged)])
     });
     if (renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
@@ -519,6 +539,15 @@
         parBtn.addEventListener('click', () => addParallelRow(r));
         wrap.appendChild(parBtn);
 
+        const mergeBtn = document.createElement('button');
+        mergeBtn.type = 'button';
+        mergeBtn.className = r.merged ? 'btn-merge-row is-merged' : 'btn-merge-row';
+        mergeBtn.textContent = r.merged ? 'single' : 'merge';
+        mergeBtn.title = r.merged ? 'Split into single cells' : 'Merge cells horizontally';
+        mergeBtn.setAttribute('aria-label', r.merged ? 'Split into single cells' : 'Merge cells horizontally');
+        mergeBtn.addEventListener('click', () => toggleMergeRow(r.id));
+        wrap.appendChild(mergeBtn);
+
         actionTd.appendChild(wrap);
       }
       tr.appendChild(actionTd);
@@ -530,7 +559,8 @@
 
       const rowTasks = Array.isArray(r.tasks) && r.tasks.length > 0 ? r.tasks : [r.task];
       const rowTaskDone = Array.isArray(r.taskDone) ? r.taskDone : [];
-      for (let colIdx = 0; colIdx < taskCols; colIdx++) {
+      const colLimit = r.merged ? 1 : taskCols;
+      for (let colIdx = 0; colIdx < colLimit; colIdx++) {
         const colDur = getTaskDuration(r, colIdx);
         const isDone = Boolean(rowTaskDone[colIdx]);
         const hasEnded = !r.isLive && (isDone || colDur > 0);
@@ -539,6 +569,9 @@
 
         const td = document.createElement('td');
         td.className = 'col-task';
+        if (r.merged && taskCols > 1) {
+          td.colSpan = taskCols;
+        }
         const cellWrap = document.createElement('div');
         cellWrap.className = 'task-cell-wrap';
 
