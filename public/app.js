@@ -62,6 +62,17 @@
     return `${hh}:${mm}:${ss}`;
   }
 
+  function formatTime12h(timeStr) {
+    const parts = String(timeStr || '').split(':');
+    if (parts.length < 2) return timeStr;
+    const h24 = Number(parts[0]);
+    if (Number.isNaN(h24)) return timeStr;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    const ss = parts[2] !== undefined ? `:${parts[2]}` : '';
+    return `${h12}:${parts[1]}${ss} ${period}`;
+  }
+
   function formatDuration(totalSeconds) {
     const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const h = Math.floor(sec / 3600);
@@ -419,14 +430,15 @@
       }
 
       const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
-      const end = r.isLive ? '' : getEndTime(r.date, r.start_time, r.duration);
+      const start = formatTime12h(r.start_time);
+      const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
 
       const tr = document.createElement('tr');
       const cells = [
         { text: '', cls: 'col-date' },
         { text: hours, cls: 'col-hours num' },
         { text: minut, cls: 'col-minut num' },
-        { text: r.start_time, cls: 'col-start num' },
+        { text: start, cls: 'col-start num' },
         { text: end, cls: 'col-end num' },
         { text: r.task, cls: 'col-task' }
       ];
@@ -449,9 +461,10 @@
     const lines = ['date,hours,minut,start,end,task'];
     for (const r of records) {
       const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(r.duration);
-      const end = r.isLive ? '' : getEndTime(r.date, r.start_time, r.duration);
+      const start = formatTime12h(r.start_time);
+      const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, r.duration));
       const safeTask = `"${String(r.task || '').replace(/"/g, '""')}"`;
-      lines.push(`${r.date},${hours},${minut},${r.start_time},${end},${safeTask}`);
+      lines.push(`${r.date},${hours},${minut},${start},${end},${safeTask}`);
     }
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
