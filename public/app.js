@@ -422,7 +422,7 @@
     if (!logColgroupEl) return;
     const cols = ['col-action', 'col-date'];
     for (let i = 0; i < taskCols; i++) {
-      cols.push('col-start', 'col-end', 'col-task', 'col-hours', 'col-minut');
+      cols.push('col-task', 'col-hours', 'col-minut');
     }
     logColgroupEl.innerHTML = '';
     for (const cls of cols) {
@@ -467,7 +467,7 @@
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
       const td = document.createElement('td');
-      td.colSpan = 2 + taskCols * 5;
+      td.colSpan = 2 + taskCols * 3;
       td.textContent = 'No activity logged.';
       tr.appendChild(td);
       logBodyEl.appendChild(tr);
@@ -482,7 +482,7 @@
         groupTr.className = 'date-group-row';
         const headers = ['', ''];
         for (let i = 0; i < taskCols; i++) {
-          headers.push('start', 'end', i === 0 ? 'task' : `task ${i + 1}`, 'hours', 'minut');
+          headers.push(i === 0 ? 'task' : `task ${i + 1}`, 'hours', 'minut');
         }
         for (const text of headers) {
           const th = document.createElement('th');
@@ -535,20 +535,13 @@
         const { hours, minut } = r.isLive ? { hours: '', minut: '' } : formatHoursMinutes(colDur);
         const end = r.isLive ? '' : formatTime12h(getEndTime(r.date, r.start_time, colDur));
 
-        const startTd = document.createElement('td');
-        startTd.className = 'col-start num';
-        startTd.textContent = start;
-        tr.appendChild(startTd);
-
-        const endTd = document.createElement('td');
-        endTd.className = 'col-end num';
-        endTd.textContent = end;
-        tr.appendChild(endTd);
-
         const td = document.createElement('td');
         td.className = 'col-task';
         const cellWrap = document.createElement('div');
         cellWrap.className = 'task-cell-wrap';
+
+        const mainRow = document.createElement('div');
+        mainRow.className = 'task-cell-main';
 
         const isDone = Boolean(rowTaskDone[colIdx]);
         const input = document.createElement('input');
@@ -558,7 +551,7 @@
         input.maxLength = 160;
         input.setAttribute('aria-label', `Task column ${colIdx + 1}`);
         input.addEventListener('change', () => updateRecordTaskCell(r.id, colIdx, input.value));
-        cellWrap.appendChild(input);
+        mainRow.appendChild(input);
 
         if (!r.isLive && r.id) {
           const doneBtn = document.createElement('button');
@@ -568,8 +561,15 @@
           doneBtn.title = 'Compute duration up to now';
           doneBtn.setAttribute('aria-label', `Mark ${rowTasks[colIdx] || `task ${colIdx + 1}`} done`);
           doneBtn.addEventListener('click', () => completeTask(r.id, colIdx));
-          cellWrap.appendChild(doneBtn);
+          mainRow.appendChild(doneBtn);
         }
+
+        cellWrap.appendChild(mainRow);
+
+        const timeMeta = document.createElement('div');
+        timeMeta.className = 'task-cell-time';
+        timeMeta.textContent = end ? `${start} - ${end}` : start;
+        cellWrap.appendChild(timeMeta);
 
         td.appendChild(cellWrap);
         tr.appendChild(td);
