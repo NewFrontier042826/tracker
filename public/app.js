@@ -461,7 +461,7 @@
         for (let i = 0; i < taskCols; i++) {
           taskHeaders.push(i === 0 ? 'task' : `task ${i + 1}`);
         }
-        const headers = ['', formatDateMmDdYy(r.date), 'start', 'end', ...taskHeaders, 'hours', 'minut'];
+        const headers = ['', '', 'start', 'end', ...taskHeaders, 'hours', 'minut'];
         for (const text of headers) {
           const th = document.createElement('th');
           th.scope = 'col';
