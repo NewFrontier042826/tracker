@@ -78,6 +78,40 @@ body {
   flex-shrink: 0;
 }
 
+.drink-tracker {
+  display: grid;
+  grid-template-columns: repeat(9, auto);
+  gap: 3px;
+  align-items: center;
+  margin-right: 4px;
+}
+
+.drink-dot {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--fg);
+  background: var(--fg);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.drink-dot:hover {
+  opacity: 0.85;
+}
+
+.drink-dot:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+
+.drink-dot[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
 .btn {
   appearance: none;
   border: 1px solid var(--border);

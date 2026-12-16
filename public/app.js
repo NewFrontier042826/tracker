@@ -3,12 +3,15 @@
 
   const STORAGE_KEY = 'tracker_logs_v1';
   const COLS_STORAGE_KEY = 'tracker_cols_v1';
+  const DRINK_STORAGE_KEY = 'tracker_drink_v1';
+  const DRINK_COUNT = 18;
   const MAX_LOCAL_RECORDS = 2000;
   const MAX_TASK_COLS = 6;
   const VALID_DEVICES = new Set(['win', 'mac', 'linux', 'android', 'ios', 'web']);
 
   const manualFormEl = document.getElementById('manual-form');
   const taskInputsEl = document.getElementById('task-inputs');
+  const drinkTrackerEl = document.getElementById('drink-tracker');
   const btnCsv = document.getElementById('btn-csv');
   const btnClear = document.getElementById('btn-clear');
   const btnAddCol = document.getElementById('btn-add-col');
@@ -752,6 +755,47 @@
     render();
   });
 
+  function loadDrinkState() {
+    const today = formatDateLocal();
+    try {
+      const raw = JSON.parse(localStorage.getItem(DRINK_STORAGE_KEY) || 'null');
+      if (raw && raw.date === today && Array.isArray(raw.dots) && raw.dots.length === DRINK_COUNT) {
+        return raw.dots.map(Boolean);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return new Array(DRINK_COUNT).fill(false);
+  }
+
+  function saveDrinkState(dots) {
+    try {
+      localStorage.setItem(DRINK_STORAGE_KEY, JSON.stringify({ date: formatDateLocal(), dots }));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function initDrinkTracker() {
+    if (!drinkTrackerEl) return;
+    const dots = loadDrinkState();
+    drinkTrackerEl.innerHTML = '';
+    for (let i = 0; i < DRINK_COUNT; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'drink-dot';
+      btn.setAttribute('aria-label', `Drink ${i + 1}`);
+      btn.setAttribute('aria-pressed', String(dots[i]));
+      btn.addEventListener('click', () => {
+        dots[i] = !dots[i];
+        btn.setAttribute('aria-pressed', String(dots[i]));
+        saveDrinkState(dots);
+      });
+      drinkTrackerEl.appendChild(btn);
+    }
+  }
+
+  initDrinkTracker();
   loadFromLocalStorage();
   render();
   loadFromServer();
