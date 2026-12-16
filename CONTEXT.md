@@ -8,11 +8,11 @@
 
 ## URLs
 - GitHub: https://github.com/NewFrontier042826/tracker
-- Vercel: pending
+- Vercel: https://screen-tracker-gamma.vercel.app
 
 ## Status
-- Implemented unified schema (`shared/schema.mjs`, `shared/tracker-core.mjs`), desktop probes/daemon, mobile background services, serverless API, and minimalist UI.
-- Verified with `node tests/verify.mjs` (schema, TrackerCore, Windows live probe `warmProbeMs` ~10-46ms, RSS ~59MB, HTTP + Vercel handler roundtrip).
+- Built unified schema (`shared/schema.mjs`), state machine (`shared/tracker-core.mjs`), desktop daemon, mobile services, minimalist UI, and Vercel API.
+- Verified `node tests/verify.mjs` (live Windows probe `warmProbeMs` ~10-46ms, Node RSS ~59MB, HTTP + API handler tests) and live `https://screen-tracker-gamma.vercel.app` (`GET /` 200, `/api/logs` POST/GET/DELETE 200).
 
 ## Next tasks
-- Run `vercel --prod` and update live Vercel URL above.
+- Optional: run `node desktop/daemon.mjs --sync https://screen-tracker-gamma.vercel.app/api/logs` locally or install startup via `node desktop/install-service.mjs --print`.
