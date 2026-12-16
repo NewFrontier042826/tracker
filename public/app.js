@@ -26,6 +26,8 @@
   let recognition = null;
   let recordingStartMs = 0;
   let finalTranscript = '';
+  let liveTranscript = '';
+  let liveTickTimer = null;
 
   function getWorkspaceKey() {
     try {
@@ -224,6 +226,7 @@
     if (isListening) return;
 
     finalTranscript = '';
+    liveTranscript = '';
     recordingStartMs = Date.now();
     dictationPreviewEl.textContent = 'Listening...';
 
@@ -242,8 +245,9 @@
           interim += res[0].transcript;
         }
       }
-      const combined = `${finalTranscript}${interim ? ' ' + interim : ''}`.trim();
-      dictationPreviewEl.textContent = combined || 'Listening...';
+      liveTranscript = `${finalTranscript}${interim ? ' ' + interim : ''}`.trim();
+      dictationPreviewEl.textContent = liveTranscript || 'Listening...';
+      render();
     };
 
     recognition.onerror = (event) => {
@@ -257,23 +261,36 @@
     recognition.onend = () => {
       const wasListening = isListening;
       isListening = false;
+      if (liveTickTimer) {
+        clearInterval(liveTickTimer);
+        liveTickTimer = null;
+      }
       updateStatusUI();
-      if (wasListening && finalTranscript.trim()) {
-        commitDictation(finalTranscript, recordingStartMs);
-        dictationPreviewEl.textContent = `Logged: ${finalTranscript.trim()}`;
+      if (wasListening && (finalTranscript.trim() || liveTranscript.trim())) {
+        const textToLog = (finalTranscript || liveTranscript).trim();
+        commitDictation(textToLog, recordingStartMs);
+        dictationPreviewEl.textContent = `Logged: ${textToLog}`;
       } else if (!dictationPreviewEl.textContent.startsWith('Microphone') && !dictationPreviewEl.textContent.startsWith('Dictation error')) {
         dictationPreviewEl.textContent = '';
       }
       finalTranscript = '';
+      liveTranscript = '';
       recognition = null;
+      render();
     };
 
     try {
       isListening = true;
       updateStatusUI();
       recognition.start();
+      liveTickTimer = setInterval(render, 1000);
+      render();
     } catch {
       isListening = false;
+      if (liveTickTimer) {
+        clearInterval(liveTickTimer);
+        liveTickTimer = null;
+      }
       updateStatusUI();
       dictationPreviewEl.textContent = 'Could not start microphone.';
     }
@@ -345,6 +362,21 @@
     const visible = selectedDate === 'ALL'
       ? allRecords
       : allRecords.filter((r) => r.date === selectedDate);
+
+    if (isListening) {
+      const now = Date.now();
+      const liveDuration = Math.max(0, Math.floor((now - recordingStartMs) / 1000));
+      const liveDate = formatDateLocal(recordingStartMs);
+      if (selectedDate === 'ALL' || selectedDate === liveDate) {
+        visible.unshift({
+          id: '__live__',
+          date: liveDate,
+          start_time: formatTimeLocal(recordingStartMs),
+          duration: liveDuration,
+          task: liveTranscript || 'Listening...'
+        });
+      }
+    }
 
     const totalSec = visible.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
     totalTextEl.textContent = `TOTAL ${formatDuration(totalSec)}`;
