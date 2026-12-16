@@ -8,3 +8,6 @@ logs.json
 logs.jsonl
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
