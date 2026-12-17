@@ -173,6 +173,36 @@ export function parseTimeRangeFromText(text, refMs = Date.now()) {
 }
 
 /**
+ * Parse a single start time (e.g. "around 4pm", "started at 4:00pm", "4pm ako nagsimula").
+ */
+export function parseStartTimeFromText(text, refMs = Date.now()) {
+  const str = String(text || '');
+  const prefixRe = /(?:^|[\s,(])(?:started|starting|start|since|from|around|at|bandang|mga|simula|nagsimula|@)\s*(?:at|ng|noong)?\s*(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\b/i;
+  const suffixRe = /\b(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\s+(?:ako|kami|siya|sila)?\s*(?:nagsimula|nag-?start|started)\b/i;
+  const m = prefixRe.exec(str) || suffixRe.exec(str);
+  if (!m) return null;
+
+  const ampm = m[4] || m[5] || '';
+  const t = to24h(Number(m[1]), Number(m[2] || 0), Number(m[3] || 0), ampm);
+  if (!t) return null;
+
+  const d = new Date(refMs);
+  d.setHours(t[0], t[1], t[2], 0);
+  let startMs = d.getTime();
+
+  if (!ampm && t[0] >= 1 && t[0] < 12) {
+    const pmDate = new Date(refMs);
+    pmDate.setHours(t[0] + 12, t[1], t[2], 0);
+    const pmMs = pmDate.getTime();
+    if (pmMs <= refMs && (startMs > refMs || (refMs - pmMs) < (refMs - startMs))) {
+      startMs = pmMs;
+    }
+  }
+  if (startMs > refMs) startMs -= 24 * 3600 * 1000;
+  return startMs;
+}
+
+/**
  * Calculate work log duration decoupled from late encode timestamp ($LOG_TS).
  * Uses $DUR_MIN first, then $START_TS/$END_TS fallback, then $LOG_TS elapsed.
  */

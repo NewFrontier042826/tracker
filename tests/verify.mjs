@@ -9,6 +9,7 @@ import {
   calcLateWorkLogDuration,
   formatDuration,
   normalizeTask,
+  parseStartTimeFromText,
   parseTimeRangeFromText,
   sanitizeRecord,
   sortLogsDesc,
@@ -279,6 +280,23 @@ async function testLateWorkLogDuration() {
   );
   assert.ok(parsedRange);
   assert.equal(parsedRange.durationSec, 233 * 60);
+
+  // 7. Single start time + explicit duration ("me - 15 minutes akong naligo siguro around 4pm ako nagsimula" at 7:55:27pm)
+  const lateRef = new Date(2026, 11, 17, 19, 55, 27).getTime();
+  const parsedStart = parseStartTimeFromText(
+    'me - 15 minutes akong naligo siguro around 4pm ako nagsimula',
+    lateRef
+  );
+  assert.equal(parsedStart, new Date(2026, 11, 17, 16, 0, 0).getTime());
+  const startPlusDur = calcLateWorkLogDuration({
+    durMin: 15,
+    logTs: lateRef,
+    startTs: parsedStart
+  });
+  assert.equal(startPlusDur.durationMin, 15);
+  assert.equal(startPlusDur.startTs, new Date(2026, 11, 17, 16, 0, 0).toISOString());
+  assert.equal(startPlusDur.endTs, new Date(2026, 11, 17, 16, 15, 0).toISOString());
+  assert.equal(startPlusDur.isLate, true);
 }
 
 async function main() {

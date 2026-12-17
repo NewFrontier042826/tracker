@@ -137,6 +137,33 @@
     return totalSeconds > 0 ? Math.max(0, Math.round(totalSeconds)) : 0;
   }
 
+  function parseStartTimeFromText(text, refMs = Date.now()) {
+    const str = String(text || '');
+    const prefixRe = /(?:^|[\s,(])(?:started|starting|start|since|from|around|at|bandang|mga|simula|nagsimula|@)\s*(?:at|ng|noong)?\s*(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\b/i;
+    const suffixRe = /\b(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\s+(?:ako|kami|siya|sila)?\s*(?:nagsimula|nag-?start|started)\b/i;
+    const m = prefixRe.exec(str) || suffixRe.exec(str);
+    if (!m) return null;
+
+    const ampm = m[4] || m[5] || '';
+    const t = to24h(Number(m[1]), Number(m[2] || 0), Number(m[3] || 0), ampm);
+    if (!t) return null;
+
+    const d = new Date(refMs);
+    d.setHours(t[0], t[1], t[2], 0);
+    let startMs = d.getTime();
+
+    if (!ampm && t[0] >= 1 && t[0] < 12) {
+      const pmDate = new Date(refMs);
+      pmDate.setHours(t[0] + 12, t[1], t[2], 0);
+      const pmMs = pmDate.getTime();
+      if (pmMs <= refMs && (startMs > refMs || (refMs - pmMs) < (refMs - startMs))) {
+        startMs = pmMs;
+      }
+    }
+    if (startMs > refMs) startMs -= 24 * 3600 * 1000;
+    return startMs;
+  }
+
   function parseDurationFromText(text, now = Date.now()) {
     const range = parseTimeRangeFromText(text, now);
     if (range) return range.durationSec;
@@ -144,47 +171,15 @@
     const explicitSec = parseExplicitDurationSec(text);
     if (explicitSec > 0) return explicitSec;
 
-    const str = String(text || '');
-    const startRe = /(?:^|[\s,(])(?:started|starting|start|since|from|@)\s*(?:at\s+)?(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\b/i;
-    const m = startRe.exec(str);
-    if (!m) return 0;
-
-    let hours = Number(m[1]);
-    const minutes = m[2] !== undefined ? Number(m[2]) : 0;
-    const seconds = m[3] !== undefined ? Number(m[3]) : 0;
-    const ampm = (m[4] || m[5] || '').toLowerCase();
-
-    if (minutes > 59 || seconds > 59) return 0;
-    if (ampm) {
-      if (hours < 1 || hours > 12) return 0;
-      if (ampm === 'am' && hours === 12) hours = 0;
-      else if (ampm === 'pm' && hours < 12) hours += 12;
-    } else if (hours > 23) {
-      return 0;
-    }
-
-    const d = new Date(now);
-    d.setHours(hours, minutes, seconds, 0);
-    let startMs = d.getTime();
-
-    if (!ampm && hours >= 1 && hours < 12) {
-      const pmDate = new Date(now);
-      pmDate.setHours(hours + 12, minutes, seconds, 0);
-      const pmMs = pmDate.getTime();
-      if (pmMs <= now && (startMs > now || (now - pmMs) < (now - startMs))) {
-        startMs = pmMs;
-      }
-    }
-
-    if (startMs > now) {
-      startMs -= 24 * 3600 * 1000;
-    }
+    const startMs = parseStartTimeFromText(text, now);
+    if (startMs === null) return 0;
     return Math.max(0, Math.round((now - startMs) / 1000));
   }
 
   function resolveWorkLogTiming(text, logTs = Date.now(), fallbackStartMs = NaN, excludeId = '') {
     const explicitSec = parseExplicitDurationSec(text);
     const range = parseTimeRangeFromText(text, logTs);
+    const parsedStart = !range ? parseStartTimeFromText(text, logTs) : null;
     let startMs = Number.isFinite(fallbackStartMs) ? fallbackStartMs : logTs;
     let endMs = logTs;
     let duration = 0;
@@ -195,6 +190,9 @@
       duration_source = 'rem_dur';
       if (range) {
         startMs = range.startMs;
+        endMs = startMs + duration * 1000;
+      } else if (parsedStart !== null) {
+        startMs = parsedStart;
         endMs = startMs + duration * 1000;
       } else if (Number.isFinite(fallbackStartMs)) {
         startMs = fallbackStartMs;
@@ -208,19 +206,16 @@
       endMs = range.endMs;
       duration = range.durationSec;
       duration_source = 'start_end';
-    } else {
-      const elapsed = parseDurationFromText(text, logTs);
-      if (elapsed > 0) {
-        duration = elapsed;
-        startMs = logTs - duration * 1000;
-        endMs = logTs;
-        duration_source = 'log_ts_elapsed';
-      } else if (Number.isFinite(fallbackStartMs) && logTs > fallbackStartMs) {
-        duration = Math.max(0, Math.round((logTs - fallbackStartMs) / 1000));
-        startMs = fallbackStartMs;
-        endMs = logTs;
-        duration_source = 'log_ts_elapsed';
-      }
+    } else if (parsedStart !== null) {
+      startMs = parsedStart;
+      endMs = logTs;
+      duration = Math.max(0, Math.round((endMs - startMs) / 1000));
+      duration_source = 'log_ts_elapsed';
+    } else if (Number.isFinite(fallbackStartMs) && logTs > fallbackStartMs) {
+      duration = Math.max(0, Math.round((logTs - fallbackStartMs) / 1000));
+      startMs = fallbackStartMs;
+      endMs = logTs;
+      duration_source = 'log_ts_elapsed';
     }
 
     const lateMs = duration > 0 ? logTs - endMs : 0;
