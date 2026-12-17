@@ -558,10 +558,34 @@
       return;
     }
 
+    const dayTotals = new Map();
+    for (const r of visible) {
+      dayTotals.set(r.date, (dayTotals.get(r.date) || 0) + (Number(r.duration) || 0));
+    }
+
     let currentDate = '';
     for (const r of visible) {
       if (r.date !== currentDate) {
         currentDate = r.date;
+        const dayTr = document.createElement('tr');
+        dayTr.className = 'day-divider-row';
+        const dayTh = document.createElement('th');
+        dayTh.scope = 'colgroup';
+        dayTh.colSpan = 2 + taskCols;
+        const dayWrap = document.createElement('div');
+        dayWrap.className = 'day-divider-content';
+        const dayTitle = document.createElement('span');
+        dayTitle.className = 'day-divider-title';
+        dayTitle.textContent = formatDateWithDay(currentDate);
+        const dayTotal = document.createElement('span');
+        dayTotal.className = 'day-divider-total';
+        dayTotal.textContent = `TOTAL ${formatDuration(dayTotals.get(currentDate) || 0)}`;
+        dayWrap.appendChild(dayTitle);
+        dayWrap.appendChild(dayTotal);
+        dayTh.appendChild(dayWrap);
+        dayTr.appendChild(dayTh);
+        logBodyEl.appendChild(dayTr);
+
         const groupTr = document.createElement('tr');
         groupTr.className = 'date-group-row';
         const headers = ['', ''];

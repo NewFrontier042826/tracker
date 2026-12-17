@@ -302,6 +302,33 @@ body {
   font-weight: 400;
 }
 
+.day-divider-row th {
+  padding: 12px 10px 6px;
+  border-top: 1px solid #262626;
+  border-bottom: 1px solid #262626;
+  background: #0a0a0a;
+}
+
+.day-divider-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.day-divider-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f5f5f5;
+}
+
+.day-divider-total {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #d4d4d4;
+}
+
 .cell-date {
   white-space: nowrap;
 }
