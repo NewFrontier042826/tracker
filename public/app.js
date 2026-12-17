@@ -88,11 +88,12 @@
     return `${mmddyy} - ${day}`;
   }
 
-  function parseDurationFromText(text) {
+  function parseDurationFromText(text, now = Date.now()) {
+    const str = String(text || '');
     const re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?=\b|\d)/gi;
     let totalSeconds = 0;
     let match;
-    while ((match = re.exec(String(text || ''))) !== null) {
+    while ((match = re.exec(str)) !== null) {
       const value = Number(match[1]);
       if (!Number.isFinite(value) || value <= 0) continue;
       const unit = match[2].toLowerCase();
@@ -100,7 +101,43 @@
       else if (unit.startsWith('m')) totalSeconds += value * 60;
       else if (unit.startsWith('s')) totalSeconds += value;
     }
-    return Math.max(0, Math.round(totalSeconds));
+    if (totalSeconds > 0) return Math.max(0, Math.round(totalSeconds));
+
+    const startRe = /(?:^|[\s,(])(?:started|starting|start|since|from|@)\s*(?:at\s+)?(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\b/i;
+    const m = startRe.exec(str);
+    if (!m) return 0;
+
+    let hours = Number(m[1]);
+    const minutes = m[2] !== undefined ? Number(m[2]) : 0;
+    const seconds = m[3] !== undefined ? Number(m[3]) : 0;
+    const ampm = (m[4] || m[5] || '').toLowerCase();
+
+    if (minutes > 59 || seconds > 59) return 0;
+    if (ampm) {
+      if (hours < 1 || hours > 12) return 0;
+      if (ampm === 'am' && hours === 12) hours = 0;
+      else if (ampm === 'pm' && hours < 12) hours += 12;
+    } else if (hours > 23) {
+      return 0;
+    }
+
+    const d = new Date(now);
+    d.setHours(hours, minutes, seconds, 0);
+    let startMs = d.getTime();
+
+    if (!ampm && hours >= 1 && hours < 12) {
+      const pmDate = new Date(now);
+      pmDate.setHours(hours + 12, minutes, seconds, 0);
+      const pmMs = pmDate.getTime();
+      if (pmMs <= now && (startMs > now || (now - pmMs) < (now - startMs))) {
+        startMs = pmMs;
+      }
+    }
+
+    if (startMs > now) {
+      startMs -= 24 * 3600 * 1000;
+    }
+    return Math.max(0, Math.round((now - startMs) / 1000));
   }
 
   function formatTimeLocal(ts = Date.now()) {
