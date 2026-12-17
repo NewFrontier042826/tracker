@@ -17,7 +17,6 @@
   const btnAddCol = document.getElementById('btn-add-col');
   const btnRemCol = document.getElementById('btn-rem-col');
   const dateFilterEl = document.getElementById('date-filter');
-  const dateDisplayEl = document.getElementById('date-display');
   const totalTextEl = document.getElementById('total-text');
   const logColgroupEl = document.getElementById('log-colgroup');
   const logBodyEl = document.getElementById('log-body');
@@ -530,13 +529,6 @@
 
     const totalSec = visible.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
     totalTextEl.textContent = `TOTAL ${formatDuration(totalSec)}`;
-    const activeDate = selectedDate !== 'ALL'
-      ? selectedDate
-      : (visible.length > 0 ? visible[0].date : new Date().toISOString().slice(0, 10));
-    if (dateDisplayEl) {
-      dateDisplayEl.textContent = formatDateWithDay(activeDate);
-    }
-
     const renderKey = JSON.stringify({
       selectedDate,
       taskCols,
