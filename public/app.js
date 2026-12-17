@@ -87,7 +87,41 @@
     return `${mmddyy} - ${day}`;
   }
 
-  function parseDurationFromText(text, now = Date.now()) {
+  function to24h(h, m, s, ampm) {
+    if (m > 59 || s > 59) return null;
+    if (ampm) {
+      if (h < 1 || h > 12) return null;
+      const p = ampm.toLowerCase();
+      if (p === 'am' && h === 12) return [0, m, s];
+      if (p === 'pm' && h < 12) return [h + 12, m, s];
+      return [h, m, s];
+    }
+    if (h > 23) return null;
+    return [h, m, s];
+  }
+
+  function parseTimeRangeFromText(text, refMs = Date.now()) {
+    const re = /(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(am|pm)?\s*(?:-|to|–|—)\s*(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(am|pm)?(?=\b|$)/i;
+    const m = re.exec(String(text || ''));
+    if (!m) return null;
+    if (!m[2] && !m[4] && !m[6] && !m[8]) return null;
+
+    const sTime = to24h(Number(m[1]), Number(m[2] || 0), Number(m[3] || 0), m[4] || '');
+    const eTime = to24h(Number(m[5]), Number(m[6] || 0), Number(m[7] || 0), m[8] || '');
+    if (!sTime || !eTime) return null;
+
+    const sDate = new Date(refMs);
+    sDate.setHours(sTime[0], sTime[1], sTime[2], 0);
+    const eDate = new Date(refMs);
+    eDate.setHours(eTime[0], eTime[1], eTime[2], 0);
+
+    const startMs = sDate.getTime();
+    let endMs = eDate.getTime();
+    if (endMs <= startMs) endMs += 24 * 3600 * 1000;
+    return { startMs, endMs, durationSec: Math.round((endMs - startMs) / 1000) };
+  }
+
+  function parseExplicitDurationSec(text) {
     const str = String(text || '');
     const re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?=\b|\d)/gi;
     let totalSeconds = 0;
@@ -100,8 +134,17 @@
       else if (unit.startsWith('m')) totalSeconds += value * 60;
       else if (unit.startsWith('s')) totalSeconds += value;
     }
-    if (totalSeconds > 0) return Math.max(0, Math.round(totalSeconds));
+    return totalSeconds > 0 ? Math.max(0, Math.round(totalSeconds)) : 0;
+  }
 
+  function parseDurationFromText(text, now = Date.now()) {
+    const range = parseTimeRangeFromText(text, now);
+    if (range) return range.durationSec;
+
+    const explicitSec = parseExplicitDurationSec(text);
+    if (explicitSec > 0) return explicitSec;
+
+    const str = String(text || '');
     const startRe = /(?:^|[\s,(])(?:started|starting|start|since|from|@)\s*(?:at\s+)?(\d{1,2})(?::(\d{2})(?::(\d{2}))?\s*(am|pm)?|\s*(am|pm))\b/i;
     const m = startRe.exec(str);
     if (!m) return 0;
@@ -137,6 +180,67 @@
       startMs -= 24 * 3600 * 1000;
     }
     return Math.max(0, Math.round((now - startMs) / 1000));
+  }
+
+  function resolveWorkLogTiming(text, logTs = Date.now(), fallbackStartMs = NaN, excludeId = '') {
+    const explicitSec = parseExplicitDurationSec(text);
+    const range = parseTimeRangeFromText(text, logTs);
+    let startMs = Number.isFinite(fallbackStartMs) ? fallbackStartMs : logTs;
+    let endMs = logTs;
+    let duration = 0;
+    let duration_source = 'none';
+
+    if (explicitSec > 0) {
+      duration = explicitSec;
+      duration_source = 'rem_dur';
+      if (range) {
+        startMs = range.startMs;
+        endMs = startMs + duration * 1000;
+      } else if (Number.isFinite(fallbackStartMs)) {
+        startMs = fallbackStartMs;
+        endMs = startMs + duration * 1000;
+      } else {
+        endMs = logTs;
+        startMs = logTs - duration * 1000;
+      }
+    } else if (range) {
+      startMs = range.startMs;
+      endMs = range.endMs;
+      duration = range.durationSec;
+      duration_source = 'start_end';
+    } else {
+      const elapsed = parseDurationFromText(text, logTs);
+      if (elapsed > 0) {
+        duration = elapsed;
+        startMs = logTs - duration * 1000;
+        endMs = logTs;
+        duration_source = 'log_ts_elapsed';
+      } else if (Number.isFinite(fallbackStartMs) && logTs > fallbackStartMs) {
+        duration = Math.max(0, Math.round((logTs - fallbackStartMs) / 1000));
+        startMs = fallbackStartMs;
+        endMs = logTs;
+        duration_source = 'log_ts_elapsed';
+      }
+    }
+
+    const lateMs = duration > 0 ? logTs - endMs : 0;
+    const is_late = lateMs > 60_000;
+    const late_min = is_late ? Math.round((lateMs / 60000) * 100) / 100 : 0;
+    let has_overlap = false;
+    if (duration > 0) {
+      for (const rec of logMap.values()) {
+        if (!rec || rec.id === excludeId || rec.duration <= 0) continue;
+        const rs = Date.parse(`${rec.date}T${rec.start_time}`);
+        if (!Number.isFinite(rs)) continue;
+        const re = rs + rec.duration * 1000;
+        if (startMs < re && endMs > rs) {
+          has_overlap = true;
+          break;
+        }
+      }
+    }
+
+    return { startMs, endMs, duration, duration_source, is_late, late_min, has_overlap };
   }
 
   function formatTimeLocal(ts = Date.now()) {
@@ -195,7 +299,13 @@
     const updated_at = Number(input.updated_at) || Date.now();
     const tasks = rawTasks && rawTasks.length > 0 ? rawTasks : [task];
 
-    return { id, task, tasks, date, start_time, duration, taskDurations, taskDone, merged, isBlank, device, updated_at };
+    const record = { id, task, tasks, date, start_time, duration, taskDurations, taskDone, merged, isBlank, device, updated_at };
+    if (input.is_late !== undefined) record.is_late = Boolean(input.is_late);
+    if (Number.isFinite(Number(input.late_min))) record.late_min = Math.max(0, Number(input.late_min));
+    if (typeof input.duration_source === 'string' && input.duration_source) record.duration_source = input.duration_source;
+    if (Number.isFinite(Number(input.logged_at))) record.logged_at = Number(input.logged_at);
+    if (input.has_overlap !== undefined) record.has_overlap = Boolean(input.has_overlap);
+    return record;
   }
 
   function sortLogsDesc(records) {
@@ -301,17 +411,21 @@
     if (!cleanText) return;
 
     const now = Date.now();
-    const duration = parseDurationFromText(cleanText);
-    const startMs = duration > 0 ? now - duration * 1000 : now;
-    const date = formatDateLocal(startMs);
-    const start_time = formatTimeLocal(startMs);
+    const timing = resolveWorkLogTiming(cleanText, now);
+    const date = formatDateLocal(timing.startMs);
+    const start_time = formatTimeLocal(timing.startMs);
     const record = sanitizeRecord({
       id: `web_${date}_${start_time}_${Math.random().toString(36).slice(2, 6)}`,
       task: cleanText,
       tasks,
       date,
       start_time,
-      duration,
+      duration: timing.duration,
+      duration_source: timing.duration_source,
+      is_late: timing.is_late,
+      late_min: timing.late_min,
+      has_overlap: timing.has_overlap,
+      logged_at: now,
       device: 'web',
       updated_at: now
     });
@@ -391,19 +505,36 @@
     const startMs = Date.parse(`${existing.date}T${existing.start_time}`);
     if (Number.isNaN(startMs)) return;
     const now = Date.now();
-    const colDur = Math.max(0, Math.round((now - startMs) / 1000));
+    const cellText = (Array.isArray(existing.tasks) ? existing.tasks[colIdx] : existing.task) || '';
+    const timing = resolveWorkLogTiming(cellText, now, startMs, id);
+    const existingColDur = getTaskDuration(existing, colIdx);
+    const useDecoupled = timing.duration_source === 'rem_dur' || timing.duration_source === 'start_end';
+    const colDur = useDecoupled
+      ? timing.duration
+      : (existingColDur > 0 && existing.duration_source && existing.duration_source !== 'none'
+          ? existingColDur
+          : Math.max(0, Math.round((now - startMs) / 1000)));
     const taskDurations = Array.isArray(existing.taskDurations) ? [...existing.taskDurations] : [];
     while (taskDurations.length <= colIdx) taskDurations.push(0);
     taskDurations[colIdx] = colDur;
     const taskDone = Array.isArray(existing.taskDone) ? [...existing.taskDone] : [];
     while (taskDone.length <= colIdx) taskDone.push(false);
     taskDone[colIdx] = true;
-    const duration = Math.max(existing.duration || 0, ...taskDurations);
+    const duration = Math.max(useDecoupled ? colDur : (existing.duration || 0), ...taskDurations);
+    const nextDate = useDecoupled && colIdx === 0 ? formatDateLocal(timing.startMs) : existing.date;
+    const nextStart = useDecoupled && colIdx === 0 ? formatTimeLocal(timing.startMs) : existing.start_time;
     const updated = {
       ...existing,
+      date: nextDate,
+      start_time: nextStart,
       duration,
       taskDurations,
       taskDone,
+      duration_source: useDecoupled ? timing.duration_source : (existing.duration_source || 'log_ts_elapsed'),
+      is_late: useDecoupled ? timing.is_late : Boolean(existing.is_late),
+      late_min: useDecoupled ? timing.late_min : (existing.late_min || 0),
+      has_overlap: useDecoupled ? timing.has_overlap : Boolean(existing.has_overlap),
+      logged_at: existing.logged_at || now,
       updated_at: now
     };
     logMap.set(id, updated);
@@ -427,14 +558,35 @@
     tasks[colIdx] = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     const joined = tasks.filter(Boolean).join(' | ').slice(0, 160);
     if (!joined) return;
+    const now = Date.now();
+    const baseStartMs = Date.parse(`${existing.date}T${existing.start_time}`);
+    const timing = resolveWorkLogTiming(tasks[colIdx], now, baseStartMs, id);
+    const useDecoupled = timing.duration_source === 'rem_dur' || timing.duration_source === 'start_end';
     const updated = {
       ...existing,
       tasks,
       task: joined,
-      updated_at: Date.now()
+      updated_at: now
     };
+    if (useDecoupled) {
+      const taskDurations = Array.isArray(existing.taskDurations) ? [...existing.taskDurations] : [];
+      while (taskDurations.length <= colIdx) taskDurations.push(0);
+      taskDurations[colIdx] = timing.duration;
+      updated.taskDurations = taskDurations;
+      updated.duration = Math.max(...taskDurations);
+      updated.duration_source = timing.duration_source;
+      updated.is_late = timing.is_late;
+      updated.late_min = timing.late_min;
+      updated.has_overlap = timing.has_overlap;
+      updated.logged_at = existing.logged_at || now;
+      if (colIdx === 0) {
+        updated.date = formatDateLocal(timing.startMs);
+        updated.start_time = formatTimeLocal(timing.startMs);
+      }
+    }
     logMap.set(id, updated);
     saveToLocalStorage();
+    if (useDecoupled) render();
     pushRecordToServer(updated);
   }
 

@@ -6,8 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  calcLateWorkLogDuration,
   formatDuration,
   normalizeTask,
+  parseTimeRangeFromText,
   sanitizeRecord,
   sortLogsDesc,
   toCsv
@@ -217,8 +219,71 @@ async function testVercelApiHandler() {
   assert.deepEqual(del.body.logs, []);
 }
 
+async function testLateWorkLogDuration() {
+  // 1. Late encode using $DUR_MIN decoupled from $LOG_TS
+  const remRes = calcLateWorkLogDuration({
+    durMin: 233,
+    logTs: '2026-12-17T19:41:19+08:00',
+    startTs: '2026-12-17T10:52:00+08:00',
+    endTs: '2026-12-17T14:45:00+08:00'
+  });
+  assert.equal(remRes.durationMin, 233);
+  assert.equal(remRes.durationSec, 13980);
+  assert.equal(remRes.source, 'rem_dur');
+  assert.equal(remRes.status, 'ok');
+  assert.equal(remRes.isLate, true);
+  assert.ok(remRes.lateMin > 296);
+
+  // 2. Fallback to $START_TS / $END_TS when $DUR_MIN is omitted (cross-TZ ISO)
+  const rangeRes = calcLateWorkLogDuration({
+    logTs: '2026-12-17T11:41:19Z',
+    startTs: '2026-12-17T10:52:00+08:00',
+    endTs: '2026-12-17T14:45:00+08:00'
+  });
+  assert.equal(rangeRes.durationMin, 233);
+  assert.equal(rangeRes.source, 'start_end');
+  assert.equal(rangeRes.isLate, true);
+
+  // 3. Edge case: $DUR_MIN <= 0 with no fallback -> invalid_duration
+  const badDur = calcLateWorkLogDuration({ durMin: 0, logTs: '2026-12-17T19:41:00+08:00' });
+  assert.equal(badDur.durationMin, 0);
+  assert.equal(badDur.status, 'invalid_duration');
+
+  // 4. Edge case: $DUR_MIN <= 0 with valid $START_TS / $END_TS -> falls back cleanly
+  const fallbackDur = calcLateWorkLogDuration({
+    durMin: -5,
+    logTs: '2026-12-17T19:41:00+08:00',
+    startTs: '2026-12-17T10:00:00+08:00',
+    endTs: '2026-12-17T11:30:00+08:00'
+  });
+  assert.equal(fallbackDur.durationMin, 90);
+  assert.equal(fallbackDur.source, 'start_end');
+  assert.equal(fallbackDur.status, 'fallback_non_positive_dur');
+
+  // 5. Edge case: overlap detection
+  const overlapRes = calcLateWorkLogDuration({
+    logTs: '2026-12-17T19:41:00+08:00',
+    startTs: '2026-12-17T10:52:00+08:00',
+    endTs: '2026-12-17T14:45:00+08:00',
+    existingLogs: [
+      { startTs: '2026-12-17T13:00:00+08:00', endTs: '2026-12-17T13:30:00+08:00' }
+    ]
+  });
+  assert.equal(overlapRes.hasOverlap, true);
+
+  // 6. Text range parsing ("10:52am - 2:45pm" logged late at 7:41pm)
+  const logRef = new Date(2026, 11, 17, 19, 41, 19).getTime();
+  const parsedRange = parseTimeRangeFromText(
+    'me, not delegated - configuring viber ai voice call automation 10:52am - 2:45pm',
+    logRef
+  );
+  assert.ok(parsedRange);
+  assert.equal(parsedRange.durationSec, 233 * 60);
+}
+
 async function main() {
   await testSchemaAndCore();
+  await testLateWorkLogDuration();
   const selfTestStats = await testSelfTest();
   await testDaemonHttpAndCrossPlatformMerge();
   await testVercelApiHandler();

@@ -111,7 +111,169 @@ export function sanitizeRecord(input) {
   const id = String(input.id || buildRecordId(device, date, start_time)).slice(0, 64);
   const updated_at = Number(input.updated_at) || Date.now();
 
-  return { id, task, date, start_time, duration, device, updated_at };
+  const record = { id, task, date, start_time, duration, device, updated_at };
+  if (input.is_late !== undefined) record.is_late = Boolean(input.is_late);
+  if (Number.isFinite(Number(input.late_min))) record.late_min = Math.max(0, Number(input.late_min));
+  if (typeof input.duration_source === 'string' && input.duration_source) {
+    record.duration_source = input.duration_source.slice(0, 32);
+  }
+  if (Number.isFinite(Number(input.logged_at))) record.logged_at = Number(input.logged_at);
+  if (input.has_overlap !== undefined) record.has_overlap = Boolean(input.has_overlap);
+  return record;
+}
+
+function toEpochMs(ts) {
+  if (ts === null || ts === undefined || ts === '') return NaN;
+  if (typeof ts === 'number') return Number.isFinite(ts) ? ts : NaN;
+  if (ts instanceof Date) return ts.getTime();
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+function to24h(h, m, s, ampm) {
+  if (m > 59 || s > 59) return null;
+  if (ampm) {
+    if (h < 1 || h > 12) return null;
+    const p = ampm.toLowerCase();
+    if (p === 'am' && h === 12) return [0, m, s];
+    if (p === 'pm' && h < 12) return [h + 12, m, s];
+    return [h, m, s];
+  }
+  if (h > 23) return null;
+  return [h, m, s];
+}
+
+/**
+ * Parse explicit time range (e.g. "10:52am - 2:45pm" or "10:52 - 14:45") relative to refMs.
+ */
+export function parseTimeRangeFromText(text, refMs = Date.now()) {
+  const re = /(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(am|pm)?\s*(?:-|to|–|—)\s*(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(am|pm)?(?=\b|$)/i;
+  const m = re.exec(String(text || ''));
+  if (!m) return null;
+  const hasColonOrAmPm = Boolean(m[2] || m[4] || m[6] || m[8]);
+  if (!hasColonOrAmPm) return null;
+
+  const sTime = to24h(Number(m[1]), Number(m[2] || 0), Number(m[3] || 0), m[4] || '');
+  const eTime = to24h(Number(m[5]), Number(m[6] || 0), Number(m[7] || 0), m[8] || '');
+  if (!sTime || !eTime) return null;
+
+  const sDate = new Date(refMs);
+  sDate.setHours(sTime[0], sTime[1], sTime[2], 0);
+  const eDate = new Date(refMs);
+  eDate.setHours(eTime[0], eTime[1], eTime[2], 0);
+
+  let startMs = sDate.getTime();
+  let endMs = eDate.getTime();
+  if (endMs <= startMs) endMs += 24 * 3600 * 1000;
+
+  return { startMs, endMs, durationSec: Math.round((endMs - startMs) / 1000) };
+}
+
+/**
+ * Calculate work log duration decoupled from late encode timestamp ($LOG_TS).
+ * Uses $DUR_MIN first, then $START_TS/$END_TS fallback, then $LOG_TS elapsed.
+ */
+export function calcLateWorkLogDuration({
+  durMin = null,
+  logTs = Date.now(),
+  startTs = null,
+  endTs = null,
+  existingLogs = []
+} = {}) {
+  const encRaw = toEpochMs(logTs);
+  const encMs = Number.isFinite(encRaw) ? encRaw : Date.now();
+  let sMs = toEpochMs(startTs);
+  let eMs = toEpochMs(endTs);
+
+  const hasDurInput = durMin !== null && durMin !== undefined && durMin !== '';
+  const parsedDur = hasDurInput ? Number(durMin) : NaN;
+  const validDur = Number.isFinite(parsedDur) && parsedDur > 0;
+
+  let durationMin = 0;
+  let durationSec = 0;
+  let source = 'none';
+  let status = 'ok';
+
+  if (validDur) {
+    durationMin = Math.round(parsedDur * 100) / 100;
+    durationSec = Math.round(parsedDur * 60);
+    source = 'rem_dur';
+    if (Number.isFinite(sMs) && !Number.isFinite(eMs)) {
+      eMs = sMs + durationSec * 1000;
+    } else if (Number.isFinite(eMs) && !Number.isFinite(sMs)) {
+      sMs = eMs - durationSec * 1000;
+    } else if (!Number.isFinite(sMs) && !Number.isFinite(eMs)) {
+      eMs = encMs;
+      sMs = encMs - durationSec * 1000;
+    }
+  } else if (Number.isFinite(sMs) && Number.isFinite(eMs)) {
+    const diffMs = eMs - sMs;
+    if (diffMs > 0) {
+      durationSec = Math.round(diffMs / 1000);
+      durationMin = Math.round((diffMs / 60000) * 100) / 100;
+      source = 'start_end';
+      if (hasDurInput && parsedDur <= 0) status = 'fallback_non_positive_dur';
+    } else {
+      status = 'invalid_range';
+      source = 'start_end';
+    }
+  } else if (hasDurInput && (!Number.isFinite(parsedDur) || parsedDur <= 0)) {
+    status = 'invalid_duration';
+    source = 'rem_dur';
+  } else if (Number.isFinite(sMs)) {
+    if (encMs > sMs) {
+      const diffMs = encMs - sMs;
+      durationSec = Math.round(diffMs / 1000);
+      durationMin = Math.round((diffMs / 60000) * 100) / 100;
+      eMs = encMs;
+      source = 'log_ts_elapsed';
+    } else {
+      status = 'invalid_range';
+      source = 'log_ts_elapsed';
+    }
+  }
+
+  const lateMs = Number.isFinite(eMs) ? encMs - eMs : 0;
+  const isLate = lateMs > 60_000;
+  const lateMin = isLate ? Math.round((lateMs / 60000) * 100) / 100 : 0;
+  const futureEnd = Number.isFinite(eMs) && eMs > encMs + 60_000;
+
+  let hasOverlap = false;
+  if (Array.isArray(existingLogs) && Number.isFinite(sMs) && Number.isFinite(eMs) && eMs > sMs) {
+    for (const item of existingLogs) {
+      if (!item || typeof item !== 'object') continue;
+      let os = toEpochMs(item.startTs ?? item.start_ts);
+      let oe = toEpochMs(item.endTs ?? item.end_ts);
+      if (!Number.isFinite(os) && item.date && item.start_time) {
+        os = Date.parse(`${item.date}T${item.start_time}`);
+      }
+      if (!Number.isFinite(oe) && Number.isFinite(os) && Number.isFinite(Number(item.duration))) {
+        oe = os + Math.max(0, Number(item.duration)) * 1000;
+      }
+      if (Number.isFinite(os) && Number.isFinite(oe) && oe > os && sMs < oe && eMs > os) {
+        hasOverlap = true;
+        break;
+      }
+    }
+  }
+
+  return {
+    durationMin,
+    durationSec,
+    source,
+    status,
+    isLate,
+    lateMin,
+    hasOverlap,
+    futureEnd,
+    startTs: Number.isFinite(sMs) ? new Date(sMs).toISOString() : null,
+    endTs: Number.isFinite(eMs) ? new Date(eMs).toISOString() : null,
+    logTs: new Date(encMs).toISOString(),
+    tzOffsetMin: -new Date(encMs).getTimezoneOffset()
+  };
 }
 
 export function sortLogsDesc(records) {

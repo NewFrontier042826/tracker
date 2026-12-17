@@ -12,7 +12,8 @@
 
 ## Status
 - Built unified schema (`shared/schema.mjs`), state machine (`shared/tracker-core.mjs`), desktop daemon, mobile services, minimalist UI, and Vercel API.
-- Verified `node tests/verify.mjs` (live Windows probe `warmProbeMs` ~10-46ms, Node RSS ~59MB, HTTP + API handler tests) and live `https://screen-tracker-gamma.vercel.app` (`GET /` 200, `/api/logs` POST/GET/DELETE 200).
+- Added decoupled late work-log duration calculation (`calcLateWorkLogDuration`, `parseTimeRangeFromText`) in `shared/schema.mjs` and wired it into `public/app.js` (`addManualEntry`, `completeTask`, `updateRecordTaskCell`) with audit fields (`is_late`, `late_min`, `duration_source`, `has_overlap`, `logged_at`).
+- Verified `npm test` (`tests/verify.mjs` exit 0, including late-encode, `$DUR_MIN <= 0`, overlap, TZ, and zero-emoji checks).
 
 ## Next tasks
 - Optional: run `node desktop/daemon.mjs --sync https://screen-tracker-gamma.vercel.app/api/logs` locally or install startup via `node desktop/install-service.mjs --print`.
